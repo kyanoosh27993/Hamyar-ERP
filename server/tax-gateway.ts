@@ -133,7 +133,7 @@ export function buildTaxInvoicePayload(input: {
   const totalBeforeVat = Math.max(0, items.reduce((sum, item) => sum + item.totalBeforeVat, 0) - Number(input.discount ?? 0));
   const totalVat = items.reduce((sum, item) => sum + item.vatAmount, 0);
   return {
-    format: 'aria-tax-invoice',
+    format: 'avrinsegal-tax-invoice',
     version: 1,
     createdAt: new Date().toISOString(),
     invoice: {

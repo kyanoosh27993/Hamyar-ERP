@@ -443,7 +443,7 @@ if (!budgetLines.length) {
   ];
   store('erp-budget', budgetLines);
 }
-if (!purchaseOrders.length) { purchaseOrders = [{ id: 'demo-purchase-218', orderNumber: 218, supplierName: 'تأمین‌کننده سپهر', itemTitle: 'مواد اولیه فولادی', quantity: 120, unitPrice: 180000, total: 21600000, status: 'در انتظار', isDemo: true }, { id: 'demo-purchase-217', orderNumber: 217, supplierName: 'شرکت پخش آریا', itemTitle: 'کارتن بسته‌بندی', quantity: 500, unitPrice: 42000, total: 21000000, status: 'تأیید شده', isDemo: true }]; store('erp-purchases', purchaseOrders); }
+if (!purchaseOrders.length) { purchaseOrders = [{ id: 'demo-purchase-218', orderNumber: 218, supplierName: 'تأمین‌کننده سپهر', itemTitle: 'مواد اولیه فولادی', quantity: 120, unitPrice: 180000, total: 21600000, status: 'در انتظار', isDemo: true }, { id: 'demo-purchase-217', orderNumber: 217, supplierName: 'شرکت پخش آورین سگال', itemTitle: 'کارتن بسته‌بندی', quantity: 500, unitPrice: 42000, total: 21000000, status: 'تأیید شده', isDemo: true }]; store('erp-purchases', purchaseOrders); }
 if (!inventoryItems.length) { inventoryItems = [{ id: 'demo-item-steel', sku: 'MAT-100', title: 'مواد اولیه فولادی', unit: 'کیلوگرم', quantity: 1280, minimumQuantity: 500, unitCost: 180000, isDemo: true }, { id: 'demo-item-box', sku: 'PKG-200', title: 'کارتن بسته‌بندی', unit: 'عدد', quantity: 420, minimumQuantity: 200, unitCost: 42000, isDemo: true }, { id: 'demo-item-a', sku: 'PRD-100', title: 'محصول A-100', unit: 'عدد', quantity: 86, minimumQuantity: 30, unitCost: 850000, isDemo: true }]; store('erp-inventory', inventoryItems); }
 if (!salesInvoices.length) { salesInvoices = [{ id: 'demo-invoice-1042', invoiceNumber: 1042, customerName: 'شرکت پارس', subtotal: 84500000, discount: 0, tax: 0, total: 84500000, status: 'تأیید شده', lines: [{ itemTitle: 'محصول A-100', quantity: 10, unitPrice: 8450000 }], isDemo: true }, { id: 'demo-invoice-1043', invoiceNumber: 1043, customerName: 'شرکت نوآوران', subtotal: 120000000, discount: 5000000, tax: 11500000, total: 126500000, status: 'پیش‌نویس', lines: [{ itemTitle: 'خدمات مشاوره سازمانی', quantity: 1, unitPrice: 120000000 }], isDemo: true }]; store('erp-sales', salesInvoices); }
 if (!treasuryTransactions.length) { treasuryTransactions = [{ id: 'demo-treasury-receipt', transactionType: 'receipt', accountTitle: 'شرکت آفتاب', bankOrCash: 'بانک ملت · جاری ۱۲۳۴', amount: 45000000, description: 'دریافت بابت فاکتور فروش ۱۰۴۲', status: 'تأیید شده', createdAt: 'امروز، ۰۹:۳۰', isDemo: true }, { id: 'demo-treasury-payment', transactionType: 'payment', accountTitle: 'تأمین‌کننده سپهر', bankOrCash: 'صندوق مرکزی', amount: 21800000, description: 'پرداخت خرید مواد اولیه', status: 'در انتظار', createdAt: 'امروز، ۰۹:۵۰', isDemo: true }]; store('erp-treasury', treasuryTransactions); }
@@ -518,10 +518,10 @@ type DemoUser = { username: string; password: string; name: string; roleId: stri
 
 /** حساب‌های نمایشی؛ هر کدام دسترسیِ واقعیِ همان نقش را دارند (تغییرِ نقش واقعاً دیده می‌شود) */
 const demoUsers: DemoUser[] = [
-  { username: 'admin', password: 'admin123', name: 'حسین صادقی', roleId: 'admin', role: 'مدیر سیستم', organization: 'گروه صنعتی آریا' },
-  { username: 'hesabdari', password: '1234', name: 'مریم احمدی', roleId: 'accountant', role: 'حسابدار', organization: 'گروه صنعتی آریا' },
-  { username: 'foroosh', password: '1234', name: 'سارا نادری', roleId: 'sales', role: 'کارشناس فروش', organization: 'گروه صنعتی آریا' },
-  { username: 'anbar', password: '1234', name: 'رضا کریمی', roleId: 'warehouse', role: 'انباردار', organization: 'گروه صنعتی آریا' },
+  { username: 'admin', password: 'admin123', name: 'حسین صادقی', roleId: 'admin', role: 'مدیر سیستم', organization: 'شرکت آورین سگال بی همتا' },
+  { username: 'hesabdari', password: '1234', name: 'مریم احمدی', roleId: 'accountant', role: 'حسابدار', organization: 'شرکت آورین سگال بی همتا' },
+  { username: 'foroosh', password: '1234', name: 'سارا نادری', roleId: 'sales', role: 'کارشناس فروش', organization: 'شرکت آورین سگال بی همتا' },
+  { username: 'anbar', password: '1234', name: 'رضا کریمی', roleId: 'warehouse', role: 'انباردار', organization: 'شرکت آورین سگال بی همتا' },
 ];
 
 /**
@@ -1917,7 +1917,7 @@ function renderLanding(): void {
         </div>
         <form class="contact-form" id="contact-form">
           <label>نام و نام خانوادگی<input name="name" required placeholder="مثلاً حسین صادقی" /></label>
-          <label>نام سازمان<input name="company" placeholder="مثلاً گروه صنعتی آریا" /></label>
+          <label>نام سازمان<input name="company" placeholder="مثلاً شرکت آورین سگال بی همتا" /></label>
           <label>ایمیل سازمانی<input name="email" type="email" required placeholder="name@company.ir" /></label>
           <label>توضیحات<textarea name="message" rows="4" required placeholder="تعداد کاربران، صنعت و نیاز اصلی خود را بنویسید"></textarea></label>
           <button class="primary-button" type="submit">ارسال درخواست</button>
@@ -1985,7 +1985,7 @@ function renderLogin(): void {
         <div class="login-trusted">
           <p class="eyebrow">مورد اعتماد شرکت‌های ایرانی</p>
           <div class="trust-logos">
-            <span class="logo-chip"><i class="logo-mark">آ</i>گروه صنعتی آریا</span>
+            <span class="logo-chip"><i class="logo-mark">آ</i>شرکت آورین سگال بی همتا</span>
             <span class="logo-chip"><i class="logo-mark">ص</i>شرکت صادراتی</span>
             <span class="logo-chip"><i class="logo-mark">پ</i>شرکت پذیرایی</span>
           </div>
@@ -2332,7 +2332,7 @@ async function refreshSessionOnce(silent = false): Promise<boolean> {
   }
 }
 
-function loginDemo(event: Event): void { event.preventDefault(); session = { username: 'demo', name: 'کاربر نمایشی', role: 'مشاهده‌کننده', organization: 'گروه صنعتی آریا' }; localStorage.setItem('erp-session', JSON.stringify(session)); render(); }
+function loginDemo(event: Event): void { event.preventDefault(); session = { username: 'demo', name: 'کاربر نمایشی', role: 'مشاهده‌کننده', organization: 'شرکت آورین سگال بی همتا' }; localStorage.setItem('erp-session', JSON.stringify(session)); render(); }
 function showLoginError(message: string): void { const old = document.querySelector('.login-error'); old?.remove(); document.querySelector<HTMLFormElement>('#login-form')?.insertAdjacentHTML('afterbegin', `<p class="login-error">${message}</p>`); }
 function logout(): void {
   userLoggedOut = true;
@@ -4431,11 +4431,11 @@ async function downloadBackup(): Promise<void> {
     }
   }
   const response = await apiFetch('/api/backup');
-  let payload: unknown = { format: 'aria-erp-backup', version: 1, exportedAt: new Date().toISOString(), offline: true, localStorage: localSnapshot };
-  let name = `aria-backup-local-${stamp}.json`;
+  let payload: unknown = { format: 'avrinsegal-erp-backup', version: 1, exportedAt: new Date().toISOString(), offline: true, localStorage: localSnapshot };
+  let name = `avrinsegal-backup-local-${stamp}.json`;
   if (response?.ok) {
     payload = await response.json().catch(() => payload);
-    name = `aria-backup-${stamp}.json`;
+    name = `avrinsegal-backup-${stamp}.json`;
   }
   const text = JSON.stringify(payload, null, 2);
   const link = document.createElement('a');
@@ -4550,7 +4550,7 @@ function bindOrganizationExtras(): void {
     button.addEventListener('click', () => showPeriodDetails(button.dataset.periodDetails ?? '')));
 }
 
-function organizationMarkup(): string { const companies = [{ name: 'گروه صنعتی آریا', type: 'شرکت اصلی', status: 'فعال' }, { name: 'آریا پخش', type: 'شرکت تابعه', status: 'فعال' }, { name: 'آریا خدمات', type: 'واحد خدمات', status: 'در حال توسعه' }]; const branches = [{ city: 'تهران', manager: 'سینا نادری', headcount: 48 }, { city: 'شیراز', manager: 'حسن رستمی', headcount: 18 }, { city: 'اصفهان', manager: 'زهرا شکیب', headcount: 22 }]; const periods = [{ label: 'سال مالی ۱۴۰۵', phase: 'باز', status: 'approved' }, { label: 'دوره ۱', phase: 'در حال اجرا', status: 'pending' }, { label: 'دوره ۲', phase: 'آماده', status: 'approved' }]; return `<section class="module-summary"><div class="module-kpis"><article class="module-kpi"><span>شرکت‌های فعال</span><strong>۳</strong><small>واحد</small></article><article class="module-kpi"><span>شعبه‌ها</span><strong>۱۲</strong><small>محل</small></article><article class="module-kpi"><span>سال مالی</span><strong>۱۴۰۵</strong><small>باز</small></article></div><div class="module-workspace"><div class="workspace-header"><div><h2>سازمان و ساختار شرکت</h2><p>ساختار شرکتی، شعبه‌ها و دوره‌های مالی را از اینجا مدیریت کنید.</p></div><span class="module-empty-icon">⌂</span></div><div class="feature-grid">${['شرکت‌ها و شعب', 'دوره‌های مالی', 'تقویم و تعطیلات', 'پروژه‌ها', 'مرکز هزینه', 'شماره‌گذاری اسناد'].map((feature, index) => `<button class="feature-item" data-feature="${escapeHtml(feature)}"><span>${String(index + 1).padStart(2, '0')}</span><strong>${feature}</strong><b>←</b></button>`).join('')}</div>${organizationCompaniesMarkup()}<div class="panel"><div class="panel-heading"><div><h2>شعبه‌ها</h2><p>لیست شعبه‌های فعال</p></div></div>${branches.map((branch) => `<div class="invoice-row"><span class="invoice-number">${branch.city}</span><div><strong>${escapeHtml(branch.manager)}</strong><small>کارکنان: ${branch.headcount}</small></div><b>شعبه فعال</b></div>`).join('')}</div>${organizationPeriodsMarkup()}</div>${dataExchangeMarkup()}${backupPanelMarkup()}</section>`; }
+function organizationMarkup(): string { const companies = [{ name: 'شرکت آورین سگال بی همتا', type: 'شرکت اصلی', status: 'فعال' }, { name: 'آورین سگال پخش', type: 'شرکت تابعه', status: 'فعال' }, { name: 'آورین سگال خدمات', type: 'واحد خدمات', status: 'در حال توسعه' }]; const branches = [{ city: 'تهران', manager: 'سینا نادری', headcount: 48 }, { city: 'شیراز', manager: 'حسن رستمی', headcount: 18 }, { city: 'اصفهان', manager: 'زهرا شکیب', headcount: 22 }]; const periods = [{ label: 'سال مالی ۱۴۰۵', phase: 'باز', status: 'approved' }, { label: 'دوره ۱', phase: 'در حال اجرا', status: 'pending' }, { label: 'دوره ۲', phase: 'آماده', status: 'approved' }]; return `<section class="module-summary"><div class="module-kpis"><article class="module-kpi"><span>شرکت‌های فعال</span><strong>۳</strong><small>واحد</small></article><article class="module-kpi"><span>شعبه‌ها</span><strong>۱۲</strong><small>محل</small></article><article class="module-kpi"><span>سال مالی</span><strong>۱۴۰۵</strong><small>باز</small></article></div><div class="module-workspace"><div class="workspace-header"><div><h2>سازمان و ساختار شرکت</h2><p>ساختار شرکتی، شعبه‌ها و دوره‌های مالی را از اینجا مدیریت کنید.</p></div><span class="module-empty-icon">⌂</span></div><div class="feature-grid">${['شرکت‌ها و شعب', 'دوره‌های مالی', 'تقویم و تعطیلات', 'پروژه‌ها', 'مرکز هزینه', 'شماره‌گذاری اسناد'].map((feature, index) => `<button class="feature-item" data-feature="${escapeHtml(feature)}"><span>${String(index + 1).padStart(2, '0')}</span><strong>${feature}</strong><b>←</b></button>`).join('')}</div>${organizationCompaniesMarkup()}<div class="panel"><div class="panel-heading"><div><h2>شعبه‌ها</h2><p>لیست شعبه‌های فعال</p></div></div>${branches.map((branch) => `<div class="invoice-row"><span class="invoice-number">${branch.city}</span><div><strong>${escapeHtml(branch.manager)}</strong><small>کارکنان: ${branch.headcount}</small></div><b>شعبه فعال</b></div>`).join('')}</div>${organizationPeriodsMarkup()}</div>${dataExchangeMarkup()}${backupPanelMarkup()}</section>`; }
 function integrationMarkup(): string { const apis = [{ name: 'درگاه پرداخت بانک ملی', status: 'فعال', protocol: 'REST / OAuth 2.0' }, { name: 'پورتال مالیاتی', status: 'در حالت تست', protocol: 'SOAP / Webhook' }, { name: 'سیستم CRM', status: 'فعال', protocol: 'GraphQL' }, { name: 'نرم‌افزار انبار', status: 'غیرفعال', protocol: 'API Key' }]; return `<section class="module-summary"><div class="module-kpis"><article class="module-kpi"><span>اتصال‌های فعال</span><strong>۹</strong><small>اتصال</small></article><article class="module-kpi"><span>رویدادهای امروز</span><strong>۱,۲۸۴</strong><small>رویداد</small></article><article class="module-kpi"><span>خطاهای بررسی</span><strong>۲</strong><small>مورد</small></article></div><div class="module-workspace"><div class="workspace-header"><div><h2>یکپارچه‌سازی و API</h2><p>روابط با بانک، مالیات، CRM و سامانه‌های بیرونی را کنترل کنید.</p></div><span class="module-empty-icon">⇄</span></div><div class="feature-grid">${['API و کلیدها', 'وب‌هوک‌ها', 'درگاه بانکی', 'سامانه مالیاتی', 'فایل‌های تبادلی', 'صف پردازش و خطاها'].map((feature, index) => `<button class="feature-item" data-feature="${escapeHtml(feature)}"><span>${String(index + 1).padStart(2, '0')}</span><strong>${feature}</strong><b>←</b></button>`).join('')}</div><div class="panel"><div class="panel-heading"><div><h2>اتصالات فعال</h2><p>وضعیت سرویس‌ها و پروتکل‌های آنها</p></div></div>${apis.map((api) => `<div class="record-row"><div><strong>${escapeHtml(api.name)}</strong><small>${escapeHtml(api.protocol)}</small></div><span class="status ${api.status === 'فعال' ? 'approved' : api.status === 'در حالت تست' ? 'pending' : 'pending'}">${api.status}</span></div>`).join('')}</div></div></section>`; }
 
 type BudgetAnalysis = {
@@ -6582,7 +6582,7 @@ function buildTaxInvoice(input: Omit<TaxInvoice, 'totalBeforeVat' | 'totalVat' |
 /** خروجیِ JSON برای سامانه‌ی مودیان */
 function exportTaxInvoice(invoice: TaxInvoice): void {
   const payload = {
-    format: 'aria-tax-invoice',
+    format: 'avrinsegal-tax-invoice',
     version: 1,
     exportedAt: new Date().toISOString(),
     organization: { name: activeOrganizationName(), code: activeOrganization()?.code ?? '' },

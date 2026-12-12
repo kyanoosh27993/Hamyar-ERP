@@ -196,7 +196,7 @@ const serverHeaders = (): Record<string, string> => ({ 'X-Server-Id': serverId, 
 
 const response = (payload: unknown, status = 200) => ({ status, body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json; charset=utf-8', ...serverHeaders() } });
 const moduleIds = ['identity', 'organization', 'workflow', 'integration', 'accounting', 'treasury', 'sales', 'purchasing', 'inventory', 'payroll', 'hr', 'fixed-assets', 'manufacturing', 'budget', 'crm', 'reporting'];
-const organizationName = process.env.ORGANIZATION_NAME ?? 'گروه صنعتی آریا';
+const organizationName = process.env.ORGANIZATION_NAME ?? 'شرکت آورین سگال بی همتا';
 const usingDatabase = Boolean(process.env.DATABASE_URL);
 
 const readBody = (request: IncomingMessage): Promise<string> => new Promise((done) => { let body = ''; request.on('data', (chunk) => { body += String(chunk ?? ''); }); request.on('end', () => done(body)); });
@@ -749,7 +749,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       const stamp = new Date().toISOString().slice(0, 10);
       result.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="aria-backup-${stamp}.json"`,
+        'Content-Disposition': `attachment; filename="avrinsegal-backup-${stamp}.json"`,
       });
       result.end(JSON.stringify(snapshot, null, 2));
       await store.recordAudit({ actor: payload.username, action: 'backup.export', entity: 'backup', detail: `${snapshot.organizations.length} شرکت` });

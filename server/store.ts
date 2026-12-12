@@ -312,8 +312,8 @@ function ensureOrganizationScaffold(database: Database): void {
   if (!database.organizations.length) {
     database.organizations.push({
       id: 'org-default',
-      name: process.env.ORGANIZATION_NAME ?? 'گروه صنعتی آریا',
-      code: process.env.ORGANIZATION_CODE ?? 'ARIA',
+      name: process.env.ORGANIZATION_NAME ?? 'شرکت آورین سگال بی همتا',
+      code: process.env.ORGANIZATION_CODE ?? 'AVRINSEGAL',
       currency: 'ریال',
       fiscalYearStartMonth: 1,
       isActive: true,
@@ -1914,7 +1914,7 @@ export function snapshotMemberships(userId: string): Array<{ organizationId: str
 /* --------------------------- پشتیبان‌گیری و بازگردانی --------------------------- */
 
 export type BackupSnapshot = {
-  format: 'aria-erp-backup';
+  format: 'avrinsegal-erp-backup';
   version: number;
   exportedAt: string;
   organizations: OrganizationRecord[];
@@ -1926,7 +1926,7 @@ export type BackupSnapshot = {
 export function exportSnapshot(): BackupSnapshot {
   const database = load();
   return {
-    format: 'aria-erp-backup',
+    format: 'avrinsegal-erp-backup',
     version: 1,
     exportedAt: new Date().toISOString(),
     organizations: database.organizations,

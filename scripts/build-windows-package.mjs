@@ -25,7 +25,7 @@ if (existsSync(join(root, 'database'))) cpSync(join(root, 'database'), join(targ
 // یک package.json کمینه برای نصبِ وابستگی‌ها در مقصد (همان نسخه‌های قفل‌شده‌ی پروژه)
 const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 writeFileSync(join(target, 'package.json'), JSON.stringify({
-  name: 'aria-erp-portable',
+  name: 'avrinsegal-erp-portable',
   version: rootPackage.version ?? '1.0.0',
   private: true,
   type: 'module',

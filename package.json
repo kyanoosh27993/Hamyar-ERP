@@ -1,6 +1,7 @@
 {
   "name": "erp-platform",
   "version": "0.1.0",
+  "author": "کیانوش قویدل (kianooshQavidel)",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -21,7 +22,7 @@
     "test": "npm run typecheck && vitest run tests/unit && node tests/e2e/run.mjs",
     "test:unit": "vitest run tests/unit",
     "test:e2e": "node tests/e2e/run.mjs",
-    "docker:build": "docker build -t aria-erp:latest .",
+    "docker:build": "docker build -t avrinsegal-erp:latest .",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
     "package:win": "node scripts/build-windows-package.mjs",
@@ -36,8 +37,10 @@
   "devDependencies": {
     "@types/node": "^22.20.1",
     "@types/pg": "^8.23.1",
+    "@yao-pkg/pkg": "^6.26.3",
     "concurrently": "^9.2.4",
     "cross-env": "^7.0.3",
+    "esbuild": "^0.28.2",
     "jsdom": "^26.1.0",
     "pg-mem": "^3.0.14",
     "typescript": "^5.9.3",

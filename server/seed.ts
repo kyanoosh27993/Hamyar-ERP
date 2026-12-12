@@ -5,8 +5,8 @@ export type SeedClient = {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>;
 };
 
-const organizationName = process.env.ORGANIZATION_NAME ?? 'گروه صنعتی آریا';
-const organizationCode = process.env.ORGANIZATION_CODE ?? 'ARIA';
+const organizationName = process.env.ORGANIZATION_NAME ?? 'شرکت آورین سگال بی همتا';
+const organizationCode = process.env.ORGANIZATION_CODE ?? 'AVRINSEGAL';
 
 const seedUsers: Array<{ username: string; displayName: string; password: string; role: RoleId }> = [
   { username: 'admin', displayName: 'حسین صادقی', password: 'admin123', role: 'admin' },

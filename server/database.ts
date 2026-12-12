@@ -11,7 +11,7 @@ export async function initializeDatabase(): Promise<void> {
   if (!pool) throw new Error('DATABASE_URL تنظیم نشده است');
   const schema = (await readFile(resolve(process.cwd(), 'database', 'schema.sql'), 'utf8')).replaceAll('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ').replaceAll('CREATE INDEX ', 'CREATE INDEX IF NOT EXISTS ');
   await pool.query(schema);
-  const organization = await pool.query('INSERT INTO organizations (name, code) VALUES ($1, $2) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id', ['گروه صنعتی آریا', 'ARIA']);
+  const organization = await pool.query('INSERT INTO organizations (name, code) VALUES ($1, $2) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id', ['شرکت آورین سگال بی همتا', 'AVRINSEGAL']);
   const organizationId = organization.rows[0].id as string;
   await pool.query('INSERT INTO users (username, password_hash, display_name) VALUES ($1, $2, $3) ON CONFLICT (username) DO NOTHING', ['admin', hashPassword('admin123'), 'حسین صادقی']);
   await pool.query('INSERT INTO roles (organization_id, name) VALUES ($1, $2) ON CONFLICT (organization_id, name) DO NOTHING', [organizationId, 'مدیر سیستم']);

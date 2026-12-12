@@ -145,7 +145,7 @@
 
 ```bash
 # ۱) کد را بگیرید
-git clone https://github.com/hoseinsedaqat/RahkarERP.git
+git clone https://github.com/kianooshQavidel/RahkarERP.git
 cd RahkarERP
 
 # ۲) وابستگی‌ها را نصب کنید
@@ -917,7 +917,7 @@ docker compose down
 </div>
 
 تصویر `Dockerfile` چندمرحله‌ای است (ساخت در مرحله‌ی اول، اجرای سبک با `node:22-alpine` در مرحله‌ی دوم)،
-داده‌ها در حجم `aria-data` نگه داشته می‌شوند و `HEALTHCHECK` مسیر `/api/health` را بررسی می‌کند.
+داده‌ها در حجم `avrinsegal-data` نگه داشته می‌شوند و `HEALTHCHECK` مسیر `/api/health` را بررسی می‌کند.
 برای PostgreSQL، بخش `db` در `docker-compose.yml` را از حالت کامنت خارج کنید.
 
 ### مسیر ۴ — بسته‌ی قابل‌حمل ویندوز (بدون گیت)
@@ -953,7 +953,7 @@ node scripts/serve-static.mjs dist-demo 8081 # سرو فایل‌ها روی پ�
 <div dir="ltr">
 
 ```bash
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/aria npm run migrate
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/avrinsegal npm run migrate
 ```
 
 </div>
@@ -1165,7 +1165,7 @@ RahkarERP/
 | `CORS_ORIGIN` | خالی | مبدأهای مجاز CORS (با ویرگول جدا کنید) |
 | `TRUST_PROXY` | `false` | پشت پروکسی HTTPS بگذارید `true` تا HSTS ارسال شود |
 | `BACKUP_INTERVAL_HOURS` / `BACKUP_KEEP` / `BACKUP_DIR` | `12` / `14` / `.data/backups` | پشتیبان‌گیری خودکار (`0` = غیرفعال) |
-| `ORGANIZATION_NAME` / `ORGANIZATION_CODE` | گروه صنعتی آریا / `ARIA` | فقط در نخستین اجرا |
+| `ORGANIZATION_NAME` / `ORGANIZATION_CODE` | شرکت آورین سگال بی همتا / `AVRINSEGAL` | فقط در نخستین اجرا |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_ALLOWED_DOMAINS` / `GOOGLE_DEFAULT_ROLE` / `GOOGLE_AUTO_SIGNUP` | — | ورود با گوگل |
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | — | ورود با Supabase |
 | `TAX_API_URL` / `TAX_API_KEY` / `TAX_FISCAL_ID` / `TAX_NATIONAL_ID` | — | اتصال به سامانه‌ی مؤدیان (کلیدها **فقط** از `.env` خوانده می‌شوند، هرگز در پایگاه ذخیره نمی‌شوند) |

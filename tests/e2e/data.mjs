@@ -24,7 +24,7 @@ const existingEntries = await (await call('/api/accounting/entries')).json();
 let entryNumbers = asList(existingEntries).map((entry) => entry.number);
 if (entryNumbers.length < 3) {
   const drafts = [
-    { sourceType: 'sales', amount: 1000000000, tax: 90000000, description: 'فروش محصول به شرکت صادراتی آریا', moduleId: 'sales' },
+    { sourceType: 'sales', amount: 1000000000, tax: 90000000, description: 'فروش محصول به شرکت صادراتی آورین سگال', moduleId: 'sales' },
     { sourceType: 'purchase', amount: 640000000, tax: 57600000, description: 'خرید مواد اولیه از تأمین‌کننده فولاد', moduleId: 'purchasing' },
     { sourceType: 'payroll', amount: 304000000, description: 'حقوق و دستمزد مرداد ۱۴۰۵', moduleId: 'payroll' },
   ];
@@ -38,10 +38,10 @@ if (entryNumbers.length < 3) {
 
 const existingChecks = await (await call('/api/treasury/checks')).json();
 const checkParties = asList(existingChecks).map((row) => row.party);
-if (!checkParties.includes('شرکت صادراتی آریا')) {
+if (!checkParties.includes('شرکت صادراتی آورین سگال')) {
   await call('/api/treasury/checks', {
     method: 'POST',
-    body: JSON.stringify({ number: '1001', serial: '۲۱/۱۴۰۵', bank: 'ملت', amount: 145000000, issueDate: '1405-05-15', dueDate: '1405-07-10', direction: 'دریافتنی', party: 'شرکت صادراتی آریا', description: 'بابت فروش عمده' }),
+    body: JSON.stringify({ number: '1001', serial: '۲۱/۱۴۰۵', bank: 'ملت', amount: 145000000, issueDate: '1405-05-15', dueDate: '1405-07-10', direction: 'دریافتنی', party: 'شرکت صادراتی آورین سگال', description: 'بابت فروش عمده' }),
   });
 }
 if (!checkParties.includes('تأمین‌کننده فولاد')) {
@@ -76,7 +76,7 @@ check('صورت‌های مالی محاسبه شده', /ترازنامه/.test(
 
 await goModule(doc, window, 'treasury');
 const tre = doc.querySelector('#app')?.textContent ?? '';
-check('چک‌ها در خزانه‌داری دیده می‌شود', /شرکت صادراتی آریا|تأمین‌کننده فولاد/.test(tre));
+check('چک‌ها در خزانه‌داری دیده می‌شود', /شرکت صادراتی آورین سگال|تأمین‌کننده فولاد/.test(tre));
 
 await goModule(doc, window, 'payroll');
 const pay = doc.querySelector('#app')?.textContent ?? '';

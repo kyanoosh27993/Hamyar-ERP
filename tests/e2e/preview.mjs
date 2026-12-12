@@ -6,12 +6,12 @@ await wait(1000);
 
 console.log('نوار کناری و چندشرکتی');
 check('انتخاب‌گر شرکت نمایش داده می‌شود', Boolean(doc.querySelector('#org-switcher')));
-check('نام شرکت فعال درست است', (doc.querySelector('#org-switcher-name')?.textContent ?? '').includes('آریا'), doc.querySelector('#org-switcher-name')?.textContent);
+check('نام شرکت فعال درست است', (doc.querySelector('#org-switcher-name')?.textContent ?? '').includes('آورین سگال بی همتا'), doc.querySelector('#org-switcher-name')?.textContent);
 
 console.log('ماژول سازمان (شرکت‌ها، دوره‌ها، پشتیبان)');
 await goModule(doc, window, 'organization');
 const orgText = doc.querySelector('#app')?.textContent ?? '';
-check('پنل شرکت‌ها با داده‌ی واقعی نمایش داده می‌شود', /شرکت‌ها و واحدها/.test(orgText) && /گروه صنعتی آریا/.test(orgText));
+check('پنل شرکت‌ها با داده‌ی واقعی نمایش داده می‌شود', /شرکت‌ها و واحدها/.test(orgText) && /شرکت آورین سگال بی همتا/.test(orgText));
 check('پنل پشتیبان‌گیری برای مدیر نمایش داده می‌شود', /پشتیبان‌گیری و بازگردانی/.test(orgText));
 check('دوره‌های مالی واقعی نمایش داده می‌شود', /فروردین ۱۴۰۵|دوره‌های مالی/.test(orgText));
 check('دکمه‌ی مدیریت شرکت‌ها وجود دارد', Boolean(doc.querySelector('#org-manage')));
