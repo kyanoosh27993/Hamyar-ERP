@@ -22,6 +22,10 @@ export type UserRecord = {
   role: RoleId;
   isActive: boolean;
   createdAt: string;
+  /** ورود دومرحله‌ای (TOTP): رمزِ پایه در حالِ انتظارِ تأیید یا فعال */
+  twoFactorSecret?: string;
+  /** true یعنی ورود دومرحله‌ای فعال است و در ورودِ بعدی کدِ شش‌رقمی الزامی می‌شود */
+  twoFactorEnabled?: boolean;
 };
 
 export type StoredEvent = {
@@ -240,8 +244,21 @@ export type Database = {
   taxSubmissions: TaxSubmissionRecord[];
   /** فضای کاریِ هر شرکت: داده‌های ماژول‌های برنامه (فاکتورها، سفارش‌ها، کالاها، …) که پیش‌تر فقط در مرورگر می‌ماند */
   workspaces: WorkspaceRecord[];
+  /** چیدمانِ شخصیِ داشبوردِ مدیریتی: هر کاربر شاخص‌های خودش را برمی‌گزیند و مرتب می‌کند */
+  dashboardLayouts: DashboardLayoutRecord[];
   /** کلیدِ امضای توکن (فقط وقتی اپراتور JWT_SECRET را تنظیم نکرده باشد)؛ همراهِ داده و پشتیبان‌ها می‌ماند */
   jwtSecret?: string;
+};
+
+/** چیدمانِ شخصیِ داشبوردِ یک کاربر در یک شرکت */
+export type DashboardLayoutRecord = {
+  id: string;
+  organizationId: string;
+  userId: string;
+  /** شناسه‌ی شاخص‌ها به ترتیبِ نمایش */
+  widgets: string[];
+  updatedAt: string;
+  updatedBy?: string;
 };
 
 export type WorkspaceRecord = {
@@ -298,7 +315,7 @@ export type RecurringEntry = {
 const dataDirectory = resolve(process.cwd(), process.env.DATA_DIR ?? '.data');
 const dataFile = join(dataDirectory, 'store.json');
 
-const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [] });
+const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [] });
 
 let cache: Database | null = null;
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -380,6 +397,7 @@ function load(): Database {
         productionOrders: parsed.productionOrders ?? base.productionOrders,
         taxSubmissions: parsed.taxSubmissions ?? base.taxSubmissions,
         workspaces: parsed.workspaces ?? base.workspaces,
+        dashboardLayouts: parsed.dashboardLayouts ?? base.dashboardLayouts,
         jwtSecret: parsed.jwtSecret ?? base.jwtSecret,
       };
       cache = database;
@@ -577,7 +595,7 @@ export async function createSalesInvoiceRecord(input: {
   if (total <= 0) throw new Error('مبلغ فاکتور باید بزرگ‌تر از صفر باشد');
   const journalLines: JournalLine[] = [{ accountCode: '1200', accountTitle: 'حساب‌های دریافتنی', debit: total, credit: 0 }];
   journalLines.push({ accountCode: '4000', accountTitle: 'درآمد فروش', debit: 0, credit: Math.max(0, subtotal - discount) });
-  if (tax > 0) journalLines.push({ accountCode: '2300', accountTitle: 'مالیات بر ارزش افزوده', debit: 0, credit: tax });
+  if (tax > 0) journalLines.push({ accountCode: '2200', accountTitle: 'مالیات بر ارزش افزوده', debit: 0, credit: tax });
   const journal = await createJournalEntry({
     organizationId: input.organizationId,
     sourceType: 'sales',
@@ -883,8 +901,12 @@ export async function findUser(username: string): Promise<UserRecord | undefined
   return load().users.find((user) => user.username.toLowerCase() === normalized);
 }
 
-export async function listUsers(): Promise<Array<Omit<UserRecord, 'passwordHash'>>> {
-  return load().users.map(({ passwordHash: _ignored, ...user }) => user);
+export async function listUsers(): Promise<Array<Omit<UserRecord, 'passwordHash' | 'twoFactorSecret'>>> {
+  return load().users.map(({ passwordHash: _password, twoFactorSecret: _secret, ...user }) => ({
+    ...user,
+    // وضعیتِ فعال‌بودنِ دومرحله‌ای برای پنلِ مدیریت نمایش داده می‌شود؛ خودِ رمزِ پایه هرگز فاش نمی‌شود
+    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+  }));
 }
 
 export type CreateUserInput = { username: string; displayName: string; password: string; role: RoleId };
@@ -915,6 +937,85 @@ export async function setUserActive(id: string, isActive: boolean): Promise<void
     if (!user) throw new Error('کاربر پیدا نشد');
     if (user.username === 'admin' && !isActive) throw new Error('غیرفعال‌کردن مدیر اصلی سیستم مجاز نیست');
     user.isActive = isActive;
+  });
+}
+
+/* ----------------------- ورود دومرحله‌ای (TOTP / 2FA) ----------------------- */
+
+/**
+ * ثبت رمزِ پایه‌ی تازه برای کاربر (مرحله‌ی آماده‌سازی 2FA).
+ * تا پیش از تأییدِ نخستین کد، فعال نمی‌شود؛ بنابراین اگر کاربر رمز را در
+ * برنامه‌ی احرازکننده ثبت نکند، حسابش قفل نمی‌شود.
+ */
+export async function setPendingTwoFactorSecret(userId: string, secret: string): Promise<void> {
+  await commit((database) => {
+    const user = database.users.find((item) => item.id === userId);
+    if (!user) throw new Error('کاربر پیدا نشد');
+    user.twoFactorSecret = secret;
+    user.twoFactorEnabled = false;
+  });
+}
+
+/** فعال‌سازی رسمی 2FA پس از تأییدِ نخستین کد */
+export async function enableTwoFactor(userId: string): Promise<void> {
+  await commit((database) => {
+    const user = database.users.find((item) => item.id === userId);
+    if (!user) throw new Error('کاربر پیدا نشد');
+    if (!user.twoFactorSecret) throw new Error('ابتدا رمزِ پایه را بسازید (setup)');
+    user.twoFactorEnabled = true;
+  });
+}
+
+/** خاموش‌کردن 2FA و پاک‌کردن رمزِ پایه */
+export async function disableTwoFactor(userId: string): Promise<void> {
+  await commit((database) => {
+    const user = database.users.find((item) => item.id === userId);
+    if (!user) throw new Error('کاربر پیدا نشد');
+    delete user.twoFactorSecret;
+    user.twoFactorEnabled = false;
+  });
+}
+
+/** وضعیت 2FA کاربر (برای /api/me و پنل نشست) */
+export function twoFactorStatusOf(userId: string): boolean {
+  return Boolean(load().users.find((user) => user.id === userId)?.twoFactorEnabled);
+}
+
+/* --------------------- چیدمانِ شخصیِ داشبوردِ مدیریتی --------------------- */
+
+const dashboardLayoutId = (organizationId: string, userId: string): string => `${organizationId}|${userId}`;
+
+/** چیدمانِ ذخیره‌شده‌ی کاربر؛ در نبودِ آن undefined یعنی چیدمانِ پیش‌فرض (همه‌ی شاخص‌ها) */
+export async function getDashboardLayout(organizationId: string, userId: string): Promise<DashboardLayoutRecord | undefined> {
+  return load().dashboardLayouts.find((row) => row.organizationId === organizationId && row.userId === userId);
+}
+
+/** ذخیره‌ی چیدمانِ شخصی کاربر (به‌ازای هر کاربر در هر شرکت) */
+export async function saveDashboardLayout(organizationId: string, userId: string, widgets: string[], actor?: string): Promise<DashboardLayoutRecord> {
+  return commit((database) => {
+    const clean = widgets.map((widget) => String(widget).trim()).filter(Boolean);
+    const record: DashboardLayoutRecord = {
+      id: dashboardLayoutId(organizationId, userId),
+      organizationId,
+      userId,
+      widgets: clean,
+      updatedAt: new Date().toISOString(),
+      updatedBy: actor,
+    };
+    const index = database.dashboardLayouts.findIndex((row) => row.organizationId === organizationId && row.userId === userId);
+    if (index >= 0) database.dashboardLayouts[index] = record;
+    else database.dashboardLayouts.push(record);
+    return record;
+  });
+}
+
+/** بازگرداندن چیدمان به پیش‌فرض (حذفِ رکورد کاربر) */
+export async function resetDashboardLayout(organizationId: string, userId: string): Promise<boolean> {
+  return commit((database) => {
+    const index = database.dashboardLayouts.findIndex((row) => row.organizationId === organizationId && row.userId === userId);
+    if (index < 0) return false;
+    database.dashboardLayouts.splice(index, 1);
+    return true;
   });
 }
 
@@ -1964,6 +2065,7 @@ export async function importSnapshot(snapshot: Partial<BackupSnapshot>): Promise
     organizations: Array.isArray(incoming.organizations) ? incoming.organizations : (snapshot as BackupSnapshot).organizations ?? base.organizations,
     memberships: Array.isArray(incoming.memberships) ? incoming.memberships : (snapshot as BackupSnapshot).memberships ?? base.memberships,
     workspaces: Array.isArray(incoming.workspaces) ? incoming.workspaces : base.workspaces,
+    dashboardLayouts: Array.isArray(incoming.dashboardLayouts) ? incoming.dashboardLayouts : base.dashboardLayouts,
     taxSubmissions: Array.isArray(incoming.taxSubmissions) ? incoming.taxSubmissions : base.taxSubmissions,
     treasuryTransactions: Array.isArray(incoming.treasuryTransactions) ? incoming.treasuryTransactions : base.treasuryTransactions,
     salesInvoices: Array.isArray(incoming.salesInvoices) ? incoming.salesInvoices : base.salesInvoices,

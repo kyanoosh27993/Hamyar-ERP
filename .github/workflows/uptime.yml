@@ -1,0 +1,76 @@
+name: Uptime Monitor (api/health)
+
+# مانیتورینگِ ساده و رایگان بر پایه‌ی /api/health:
+#  - هر ۱۵ دقیقه سلامتِ سرویسِ منتشرشده پرسیده می‌شود.
+#  - اگر پاسخِ سالم نیامد، یک issue با برچسبِ uptime باز می‌شود تا اپراتور خبردار شود.
+#  - برای فعال‌سازی فقط متغیرِ مخزن UPTIME_URL را به نشانیِ سلامتِ سرویسِ خود تنظیم کنید
+#    (Settings → Secrets and variables → Actions → Variables → New: UPTIME_URL).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: بررسی سلامت
+        id: ping
+        env:
+          UPTIME_URL: ${{ vars.UPTIME_URL }}
+        run: |
+          if [ -z "$UPTIME_URL" ]; then
+            echo "::notice::متغیر UPTIME_URL تنظیم نشده است؛ پینگ انجام نشد. در Settings → Variables مقدار آن را وارد کنید."
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HTTP=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 20 "$UPTIME_URL" || echo "000")
+          OK=$(python3 -c "import json;print(json.load(open('/tmp/health.json')).get('ok') is True)" 2>/dev/null || echo False)
+          echo "http=$HTTP ok=$OK"
+          if [ "$HTTP" = "200" ] && [ "$OK" = "True" ]; then
+            echo "status=up" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=down" >> "$GITHUB_OUTPUT"
+            echo "http_code=$HTTP" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: باز کردن issue هشدار
+        if: steps.ping.outputs.status == 'down'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HTTP_CODE: ${{ steps.ping.outputs.http_code }}
+          UPTIME_URL: ${{ vars.UPTIME_URL }}
+        run: |
+          TITLE="🚨 سرویس همیار پاسخ نمی‌دهد (/api/health)"
+          EXISTING=$(gh issue list --search "$TITLE in:title" --state open --limit 1 --json number --jq '.[0].number' || echo "")
+          BODY=$(cat <<EOF
+          پایشِ خودکار در **$(date -u '+%Y-%m-%d %H:%M UTC')** نتوانست پاسخِ سالم از \`$UPTIME_URL\` بگیرد.
+          کدِ وضعیت HTTP: \`$HTTP_CODE\`
+
+          اقدام پیشنهادی:
+          1. وضعیت سرویس روی سرور را بررسی کنید (سرویس اجراست؟ \`journalctl\` / Event Viewer).
+          2. \`scripts/monitor.mjs\` یا \`scripts/monitor.bat\` را روی سرور اجرا کنید تا جزئیات را ببینید.
+          3. پس از رفع، این issue را ببندید.
+          EOF
+          )
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh label create uptime --color "d93f0b" --description "هشدار پایش سلامت سرویس" 2>/dev/null || true
+            gh issue create --title "$TITLE" --body "$BODY" --label "uptime"
+          fi
+
+      - name: بستن issue پس از بازگشتِ سرویس
+        if: steps.ping.outputs.status == 'up'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPTIME_URL: ${{ vars.UPTIME_URL }}
+        run: |
+          TITLE="🚨 سرویس همیار پاسخ نمی‌دهد (/api/health)"
+          EXISTING=$(gh issue list --search "$TITLE in:title" --state open --limit 1 --json number --jq '.[0].number' || echo "")
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "سرویس دوباره سالم است (پینگِ خودکار موفق)."
+          fi

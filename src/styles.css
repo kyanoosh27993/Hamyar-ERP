@@ -2418,3 +2418,17 @@ button:active { transform: translateY(1px); }
   .not-found-art svg { animation: none; }
   .not-found-actions .not-found-back:hover { transform: none; }
 }
+
+/* ================= داشبورد شخصی‌سازی‌شونده و ورود دومرحله‌ای ================= */
+.dashboard-widget-list{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto;margin:12px 0}
+.dashboard-widget-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel-soft)}
+.dashboard-widget-row input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary-strong)}
+.dashboard-widget-row>div:nth-child(2){flex:1;display:flex;flex-direction:column;gap:2px}
+.dashboard-widget-row strong{font-size:13px;color:var(--ink)}
+.dashboard-widget-row small{font-size:11px;color:var(--muted)}
+.widget-order{display:flex;gap:6px}
+.widget-order .mini-button{min-width:34px}
+.totp-secret{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.totp-secret span{font-size:11px;color:var(--muted)}
+.totp-secret code{font-size:15px;letter-spacing:3px;background:var(--mint);color:var(--primary-strong);padding:12px 14px;border-radius:10px;text-align:center;user-select:all;direction:ltr}
+.twofa-panel .panel-actions-bar{display:flex;gap:10px;margin-top:10px}

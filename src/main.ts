@@ -357,7 +357,7 @@ const moduleData: Module[] = [
 const modules: Module[] = [{ id: 'overview', label: 'نمای کلی', icon: '◈', note: 'تصویر زنده عملیات سازمان', features: [], kpis: [] }, ...moduleData];
 let activeModule = 'overview';
 let query = '';
-type Session = { username: string; name: string; role: string; roleId?: string; permissions?: string[]; organization: string };
+type Session = { username: string; name: string; role: string; roleId?: string; permissions?: string[]; organization: string; twoFactorEnabled?: boolean };
 let session: Session | null = JSON.parse(localStorage.getItem('erp-session') ?? 'null') as Session | null;
 /** فضای ذخیره‌سازی هر کاربر جدا است تا با تغییر نقش، داده‌ها عوض شود */
 /**
@@ -1085,6 +1085,9 @@ function render(): void {
     else openServerLogin();
   });
   document.querySelector<HTMLButtonElement>('#load-audit')?.addEventListener('click', () => void loadAudit());
+  document.querySelector<HTMLButtonElement>('#setup-2fa')?.addEventListener('click', () => void openTwoFactorSetup());
+  document.querySelector<HTMLButtonElement>('#disable-2fa')?.addEventListener('click', openTwoFactorDisable);
+  document.querySelector<HTMLButtonElement>('#customize-dashboard')?.addEventListener('click', openDashboardCustomizer);
   document.querySelectorAll<HTMLButtonElement>('[data-document-transition]').forEach((button) => button.addEventListener('click', () => void transitionDocument(button.dataset.documentTransition ?? '', button.dataset.action ?? '')));
   document.querySelectorAll<HTMLButtonElement>('[data-document-history]').forEach((button) => button.addEventListener('click', () => showDocumentHistory(button.dataset.documentHistory ?? '')));
   document.querySelectorAll<HTMLButtonElement>('[data-toggle-period]').forEach((button) => button.addEventListener('click', () => void togglePeriod(button.dataset.togglePeriod ?? '', button.dataset.status ?? '')));
@@ -2020,6 +2023,14 @@ function renderLogin(): void {
             </div>
           </div>
 
+          <div class="form-group" id="totp-group" hidden>
+            <label for="totp-code">کد دومرحله‌ای (2FA)</label>
+            <div class="input-wrap">
+              <span class="input-icon" aria-hidden="true">✪</span>
+              <input id="totp-code" name="twoFactorCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="کد شش‌رقمی" class="form-input">
+            </div>
+          </div>
+
           <div class="form-row-between">
             <label class="remember"><input type="checkbox" id="remember-me" checked> مرا یاد بسپار</label>
             <a href="#" class="forgot-link">فراموشی رمز عبور</a>
@@ -2150,6 +2161,7 @@ async function login(event: SubmitEvent, remember = false): Promise<void> {
   const data = new FormData(form);
   const username = String(data.get('username') ?? '');
   const password = String(data.get('password') ?? '');
+  const twoFactorCode = String(data.get('twoFactorCode') ?? '').trim();
   const submit = form.querySelector<HTMLButtonElement>('.login-submit');
   if (submit) { submit.disabled = true; submit.textContent = 'در حال ورود…'; }
   if (demoMode) {
@@ -2171,7 +2183,7 @@ async function login(event: SubmitEvent, remember = false): Promise<void> {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password, remember }),
+      body: JSON.stringify({ username, password, remember, twoFactorCode }),
     });
     if (!result.ok) {
       resetLoginButton();
@@ -2180,7 +2192,15 @@ async function login(event: SubmitEvent, remember = false): Promise<void> {
        * صحیح نیست» نشان داده می‌شد؛ در حالی که وقتی سرورِ API بالا نیامده و پروکسیِ توسعه
        * (Vite) پاسخِ ۵۰۲/۵۰۰ می‌دهد، کاربر با رمزِ درست هم همین پیام را می‌دید و سردرگم می‌شد.
        */
-      const body = (await result.json().catch(() => ({}))) as { error?: string };
+      const body = (await result.json().catch(() => ({}))) as { error?: string; code?: string };
+      // حسابِ دارای 2FA: کادرِ کد شش‌رقمی را نشان بده و نام‌کاربری/رمز را پاک نکن
+      if (result.status === 401 && (body.code === 'TWO_FACTOR_REQUIRED' || body.code === 'TWO_FACTOR_INVALID')) {
+        const totpGroup = document.querySelector<HTMLElement>('#totp-group');
+        if (totpGroup) totpGroup.hidden = false;
+        showLoginError(body.error ?? 'کد دومرحله‌ای را وارد کنید.');
+        document.querySelector<HTMLInputElement>('#totp-code')?.focus();
+        return;
+      }
       if (result.status === 401) showLoginError(body.error ?? 'نام کاربری یا رمز عبور صحیح نیست.');
       else if (result.status === 429) showLoginError(body.error ?? 'تلاش‌های ورود زیاد بود؛ چند دقیقه دیگر دوباره تلاش کنید.');
       else if (result.status >= 500 || result.status === 404) showLoginError(`سرورِ برنامه در دسترس نیست (کد ${result.status}). مطمئن شوید سرویسِ API اجرا شده است.`);
@@ -3179,7 +3199,88 @@ function identityMarkup(): string { return `<section class="access-page"><div cl
 
 function sessionPanelMarkup(): string {
   const permissions = session?.permissions ?? [];
-  return `<div class="panel session-panel"><div class="panel-heading"><div><h2>نشست جاری</h2><p>اطلاعات کاربر وارد‌شده بر اساس توکن سرور</p></div><span class="count">${escapeHtml(session?.roleId ?? 'local')}</span></div>${serverSession ? '' : '<div class="session-connect"><p>نشست سرور فعال نیست؛ برای ثبتِ داده‌ها روی سرور دوباره وارد شوید.</p><button class="primary-button" id="connect-server">اتصال به سرور</button></div>'}<div class="session-grid"><div><span>کاربر</span><strong>${escapeHtml(session?.name ?? '—')}</strong></div><div><span>نام کاربری</span><strong>${escapeHtml(session?.username ?? '—')}</strong></div><div><span>نقش</span><strong>${escapeHtml(session?.role ?? '—')}</strong></div><div><span>تعداد دسترسی</span><strong>${permissions.length ? String(permissions.length) : 'حالت محلی'}</strong></div></div>${permissions.length ? `<div class="permission-chips">${permissions.map((permission) => `<span class="tag-pill">${escapeHtml(permissionLabels[permission] ?? permission)}</span>`).join('')}</div>` : '<p class="empty-hint">دسترسی‌ها از سرور دریافت نشده‌اند؛ برنامه در حالت محلی اجرا می‌شود.</p>'}</div>`;
+  return `<div class="panel session-panel"><div class="panel-heading"><div><h2>نشست جاری</h2><p>اطلاعات کاربر وارد‌شده بر اساس توکن سرور</p></div><span class="count">${escapeHtml(session?.roleId ?? 'local')}</span></div>${serverSession ? '' : '<div class="session-connect"><p>نشست سرور فعال نیست؛ برای ثبتِ داده‌ها روی سرور دوباره وارد شوید.</p><button class="primary-button" id="connect-server">اتصال به سرور</button></div>'}<div class="session-grid"><div><span>کاربر</span><strong>${escapeHtml(session?.name ?? '—')}</strong></div><div><span>نام کاربری</span><strong>${escapeHtml(session?.username ?? '—')}</strong></div><div><span>نقش</span><strong>${escapeHtml(session?.role ?? '—')}</strong></div><div><span>تعداد دسترسی</span><strong>${permissions.length ? String(permissions.length) : 'حالت محلی'}</strong></div></div>${permissions.length ? `<div class="permission-chips">${permissions.map((permission) => `<span class="tag-pill">${escapeHtml(permissionLabels[permission] ?? permission)}</span>`).join('')}</div>` : '<p class="empty-hint">دسترسی‌ها از سرور دریافت نشده‌اند؛ برنامه در حالت محلی اجرا می‌شود.</p>'}</div>${twoFactorPanelMarkup()}`;
+}
+
+/* --------------------- ورود دومرحله‌ای (2FA / TOTP) --------------------- */
+
+/** پنلِ وضعیت 2FA در ماژول «هویت و دسترسی‌ها» */
+function twoFactorPanelMarkup(): string {
+  const enabled = Boolean(session?.twoFactorEnabled);
+  return `<div class="panel twofa-panel"><div class="panel-heading"><div><h2>ورود دومرحله‌ای (2FA)</h2><p>لایه‌ی دوم امنیت با کدِ شش‌رقمیِ برنامه‌ی احرازکننده (TOTP)</p></div><span class="status ${enabled ? 'approved' : 'pending'}">${enabled ? 'فعال' : 'غیرفعال'}</span></div>
+    <p class="empty-hint">${enabled
+      ? 'در هر ورود، پس از رمز عبور کدِ شش‌رقمی از شما پرسیده می‌شود. توکنِ نشست هم در کوکیِ HttpOnly نگه داشته می‌شود؛ اگر آن را خاموش کنید، برای ورودِ بعدی فقط رمز عبور لازم است.'
+      : 'برای فعال‌سازی، رمزِ پایه را با Google Authenticator یا هر برنامه‌ی سازگار ثبت کنید و نخستین کد را تأیید کنید. تا پیش از تأیید، ورود شما تغییر نمی‌کند.'}</p>
+    <div class="panel-actions-bar"><button class="primary-button" id="${enabled ? 'disable-2fa' : 'setup-2fa'}">${enabled ? 'خاموش‌کردن ورود دومرحله‌ای' : 'فعال‌سازی ورود دومرحله‌ای'}</button></div></div>`;
+}
+
+/** مرحله‌ی ۱: گرفتنِ رمزِ پایه و نمایش آن برای ثبت در برنامه‌ی احرازکننده */
+async function openTwoFactorSetup(): Promise<void> {
+  if (!serverSession) { showToast('برای فعال‌سازی 2FA باید به سرور متصل باشید.'); return; }
+  const result = await apiFetch('/api/auth/2fa/setup', { method: 'POST' });
+  if (!result?.ok) {
+    const payload = result ? ((await result.json().catch(() => ({}))) as { error?: string }).error : null;
+    showToast(payload ?? 'ساخت رمز پایه ناموفق بود.');
+    return;
+  }
+  const body = (await result.json()) as { data: { secret: string; otpauth: string; hint: string } };
+  openModal('totp-setup-modal', 'totp-setup-form', `<p class="eyebrow">امنیت</p><h2>فعال‌سازی ورود دومرحله‌ای</h2>
+    <p class="modal-hint">۱) رمزِ پایه را در برنامه‌ی احرازکننده (Google Authenticator، Microsoft Authenticator، Aegis و…) با گزینه‌ی «ورود کلید دستی» ثبت کنید.</p>
+    <div class="totp-secret"><span>رمز پایه (Base32)</span><code>${body.data.secret}</code></div>
+    <label>نشانی otpauth (برای افزودن دستی)<input readonly value="${body.data.otpauth}"></label>
+    <p class="modal-hint">۲) کدِ شش‌رقمیِ نشان‌داده‌شده در برنامه را اینجا وارد کنید:</p>
+    <label>کد تأیید<input name="code" inputmode="numeric" maxlength="6" required placeholder="۶ رقم"></label>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="totp-setup-modal">انصراف</button><button class="primary-button" type="submit">تأیید و فعال‌سازی</button></div>`);
+  document.querySelector<HTMLFormElement>('#totp-setup-form')?.addEventListener('submit', (event) => void verifyTwoFactorSetup(event));
+}
+
+/** مرحله‌ی ۲: تأییدِ نخستین کد و روشن‌شدنِ رسمی 2FA */
+async function verifyTwoFactorSetup(event: SubmitEvent): Promise<void> {
+  event.preventDefault();
+  const code = String(new FormData(event.currentTarget as HTMLFormElement).get('code') ?? '').trim();
+  const result = await apiFetch('/api/auth/2fa/verify', { method: 'POST', body: JSON.stringify({ code }) });
+  if (!result?.ok) {
+    const payload = result ? ((await result.json().catch(() => ({}))) as { error?: string }).error : null;
+    showToast(payload ?? 'تأیید کد ناموفق بود.');
+    return;
+  }
+  closeAnyModal('totp-setup-modal');
+  await refreshTwoFactorStatus();
+  showToast('ورود دومرحله‌ای فعال شد؛ از ورودِ بعدی کد شش‌رقمی پرسیده می‌شود.');
+}
+
+/** خاموش‌کردن 2FA — فقط با گذرواژه‌ی خودِ کاربر */
+function openTwoFactorDisable(): void {
+  openModal('totp-disable-modal', 'totp-disable-form', `<p class="eyebrow">امنیت</p><h2>خاموش‌کردن ورود دومرحله‌ای</h2>
+    <p class="modal-hint">برای تأییدِ این کار، گذرواژه‌ی حسابِ خودتان را وارد کنید.</p>
+    <label>گذرواژه<input name="password" type="password" required autocomplete="current-password"></label>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="totp-disable-modal">انصراف</button><button class="primary-button" type="submit">خاموش‌کردن</button></div>`);
+  document.querySelector<HTMLFormElement>('#totp-disable-form')?.addEventListener('submit', (event) => void submitTwoFactorDisable(event));
+}
+
+async function submitTwoFactorDisable(event: SubmitEvent): Promise<void> {
+  event.preventDefault();
+  const password = String(new FormData(event.currentTarget as HTMLFormElement).get('password') ?? '');
+  const result = await apiFetch('/api/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password }) });
+  if (!result?.ok) {
+    const payload = result ? ((await result.json().catch(() => ({}))) as { error?: string }).error : null;
+    showToast(payload ?? 'خاموش‌کردن ناموفق بود.');
+    return;
+  }
+  closeAnyModal('totp-disable-modal');
+  await refreshTwoFactorStatus();
+  showToast('ورود دومرحله‌ای خاموش شد.');
+}
+
+/** همگام‌سازیِ وضعیت 2FA نشستِ جاری با سرور و بازسازیِ صفحه */
+async function refreshTwoFactorStatus(): Promise<void> {
+  const result = await apiFetch('/api/me');
+  if (result?.ok) {
+    const body = (await result.json()) as { user: Session };
+    session = { ...(session ?? { organization: body.user.organization }), ...body.user, organization: session?.organization ?? body.user.organization };
+    localStorage.setItem('erp-session', JSON.stringify(session));
+  }
+  render();
 }
 
 function rolesPanelMarkup(): string {
@@ -3219,7 +3320,7 @@ async function loadServerData(force = false): Promise<boolean> {
 let serverDataInFlight: Promise<boolean> | null = null;
 let lastServerDataAt = 0;
 async function loadServerDataInner(): Promise<boolean> {
-  const [documents, periods, centers, flow, journals, balances, summary, costing, movements, reconciliation, payslips, payrollTotalsResult, checkRows, checkTotals, insight] = await Promise.all([
+  const [documents, periods, centers, flow, journals, balances, summary, costing, movements, reconciliation, payslips, payrollTotalsResult, checkRows, checkTotals, insight, dashboardLayoutResult] = await Promise.all([
     apiFetch('/api/documents'),
     apiFetch('/api/fiscal-periods'),
     apiFetch('/api/cost-centers'),
@@ -3235,6 +3336,7 @@ async function loadServerDataInner(): Promise<boolean> {
     apiFetch('/api/treasury/checks'),
     apiFetch('/api/treasury/checks/summary'),
     apiFetch('/api/insights/summary'),
+    apiFetch('/api/dashboard/layout'),
   ]);
   if (!documents?.ok && !periods?.ok && !centers?.ok && !flow?.ok && !journals?.ok) return false;
   const before = JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
@@ -3253,6 +3355,7 @@ async function loadServerDataInner(): Promise<boolean> {
   if (checkRows?.ok) checks = ((await checkRows.json()) as CheckRecordItem[]);
   if (checkTotals?.ok) checksSummary = ((await checkTotals.json()) as ChecksSummary);
   if (insight?.ok) insights = ((await insight.json()) as InsightSummary);
+  if (dashboardLayoutResult?.ok) dashboardLayout = ((await dashboardLayoutResult.json()) as { widgets: string[] | null }).widgets;
   return before !== JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
 }
 
@@ -3565,27 +3668,153 @@ async function updateCheckStatus(id: string, status: string): Promise<void> {
 
 /* ===================== فاز ۴: شاخص‌های مدیریتی ===================== */
 
+/** کاتالوگِ شاخص‌های داشبورد — هم‌نام با کاتالوگِ سمتِ سرور (/api/dashboard/widgets) */
+type DashboardWidgetDef = { id: string; title: string; description: string };
+const dashboardWidgets: DashboardWidgetDef[] = [
+  { id: 'revenue', title: 'درآمد', description: 'جمع درآمد شناسایی‌شده' },
+  { id: 'expense', title: 'هزینه', description: 'جمع هزینه‌های دوره' },
+  { id: 'profit', title: 'سود / زیان خالص', description: 'تفاضل درآمد و هزینه' },
+  { id: 'cash', title: 'نقد و بانک', description: 'مانده صندوق و بانک' },
+  { id: 'receivables', title: 'دریافتنی', description: 'مطالبات جاری' },
+  { id: 'payables', title: 'پرداختنی', description: 'بدهی‌های جاری' },
+  { id: 'docs-pending', title: 'اسناد در جریان', description: 'در انتظار تأیید گردش کار' },
+  { id: 'docs-posted', title: 'اسناد قطعی', description: 'تأییدشده و منتشرشده' },
+  { id: 'payroll-count', title: 'تعداد فیش حقوق', description: 'فیش‌های صادرشده' },
+  { id: 'payroll-net', title: 'خالص پرداختی حقوق', description: 'جمع خالص پرداختی' },
+  { id: 'checks-receivable', title: 'چک‌های دریافتنی', description: 'در جریان وصول' },
+  { id: 'checks-payable', title: 'چک‌های پرداختنی', description: 'چک‌های نشسته' },
+];
+/** چیدمانِ شخصیِ کاربر؛ null یعنی پیش‌فرض (همه‌ی شاخص‌ها به ترتیبِ کاتالوگ) */
+let dashboardLayout: string[] | null = null;
+
+/** ترتیبِ نهایی نمایش: چیدمانِ ذخیره‌شده + شاخص‌های جدیدِ ناشناخته در انتها */
+function dashboardOrder(): string[] {
+  const valid = dashboardWidgets.map((widget) => widget.id);
+  const chosen = (demoMode ? readLocalDashboardLayout() : dashboardLayout) ?? valid;
+  const ordered = chosen.filter((id) => valid.includes(id));
+  for (const id of valid) if (!ordered.includes(id)) ordered.push(id);
+  return ordered;
+}
+
+function readLocalDashboardLayout(): string[] | null {
+  try {
+    const raw = localStorage.getItem(scopedKey('erp-dashboard-layout'));
+    return raw ? (JSON.parse(raw) as string[]) : null;
+  } catch { return null; }
+}
+
+/** بدنه‌ی یک شاخص از روی شناسه و داده‌های واقعی */
+function dashboardCardHtml(id: string, finance: InsightSummary['finance'], margin: number): string {
+  const map: Record<string, string> = {
+    revenue: `<article><span>درآمد</span><strong>${money(finance.revenue)}</strong><small>ریال</small></article>`,
+    expense: `<article><span>هزینه</span><strong>${money(finance.expense)}</strong><small>ریال</small></article>`,
+    profit: `<article class="${finance.netIncome >= 0 ? 'accent' : 'warn'}"><span>سود / زیان خالص</span><strong>${money(Math.abs(finance.netIncome))}</strong><small>${finance.netIncome >= 0 ? 'سود' : 'زیان'} · حاشیه ${margin.toFixed(1)}٪</small></article>`,
+    cash: `<article><span>نقد و بانک</span><strong>${money(finance.cash)}</strong><small>ریال</small></article>`,
+    receivables: `<article><span>دریافتنی</span><strong>${money(finance.receivables)}</strong><small>ریال</small></article>`,
+    payables: `<article><span>پرداختنی</span><strong>${money(finance.payables)}</strong><small>ریال</small></article>`,
+    'docs-pending': `<article><span>اسناد در جریان</span><strong>${insights?.operations.pending ?? 0}</strong><small>از ${insights?.operations.documents ?? 0} سند</small></article>`,
+    'docs-posted': `<article><span>اسناد قطعی</span><strong>${insights?.operations.posted ?? 0}</strong><small>سند</small></article>`,
+    'payroll-count': `<article><span>تعداد فیش حقوق</span><strong>${insights?.payroll.count ?? 0}</strong><small>فیش</small></article>`,
+    'payroll-net': `<article><span>خالص پرداختی حقوق</span><strong>${money(insights?.payroll.netPay ?? 0)}</strong><small>ریال</small></article>`,
+    'checks-receivable': `<article><span>چک‌های دریافتنی</span><strong>${money(insights?.checks.receivable.amount ?? 0)}</strong><small>ریال</small></article>`,
+    'checks-payable': `<article><span>چک‌های پرداختنی</span><strong>${money(insights?.checks.payable.amount ?? 0)}</strong><small>ریال</small></article>`,
+  };
+  return map[id] ?? '';
+}
+
 function insightsMarkup(): string {
   if (!insights) return '';
   const finance = insights.finance;
   const margin = finance.revenue > 0 ? (finance.netIncome / finance.revenue) * 100 : 0;
+  const cards = dashboardOrder().map((id) => dashboardCardHtml(id, finance, margin)).join('');
   return `<div class="panel insights-panel">
-    <div class="panel-heading"><div><h2>شاخص‌های کلیدی عملکرد</h2><p>خلاصه وضعیت مالی و عملیاتی در یک نگاه</p></div>
+    <div class="panel-heading"><div><h2>شاخص‌های کلیدی عملکرد</h2><p>خلاصه وضعیت مالی و عملیاتی در یک نگاه — چیدمانِ شخصیِ شما</p></div>
       <div class="panel-actions-bar inline">
+        <button class="mini-button" id="customize-dashboard">شخصی‌سازی داشبورد</button>
         <button class="mini-button" id="export-csv">خروجی اکسل (CSV)</button>
         <button class="mini-button" id="print-report">چاپ / PDF</button>
       </div></div>
-    <div class="kpi-grid">
-      <article><span>درآمد</span><strong>${money(finance.revenue)}</strong><small>ریال</small></article>
-      <article><span>هزینه</span><strong>${money(finance.expense)}</strong><small>ریال</small></article>
-      <article class="${finance.netIncome >= 0 ? 'accent' : 'warn'}"><span>سود / زیان خالص</span><strong>${money(Math.abs(finance.netIncome))}</strong><small>${finance.netIncome >= 0 ? 'سود' : 'زیان'} · حاشیه ${margin.toFixed(1)}٪</small></article>
-      <article><span>نقد و بانک</span><strong>${money(finance.cash)}</strong><small>ریال</small></article>
-      <article><span>دریافتنی</span><strong>${money(finance.receivables)}</strong><small>ریال</small></article>
-      <article><span>پرداختنی</span><strong>${money(finance.payables)}</strong><small>ریال</small></article>
-      <article><span>اسناد در جریان</span><strong>${insights.operations.pending}</strong><small>از ${insights.operations.documents} سند</small></article>
-      <article><span>اسناد قطعی</span><strong>${insights.operations.posted}</strong><small>سند</small></article>
-    </div>
+    <div class="kpi-grid">${cards}</div>
   </div>`;
+}
+
+/* ---------------- داشبوردِ شخصی‌سازی‌شونده: پنجره‌ی چینش ---------------- */
+
+let editingWidgets: string[] = [];
+
+function dashboardEditorRows(): string {
+  return editingWidgets
+    .map((id, index) => {
+      const widget = dashboardWidgets.find((item) => item.id === id);
+      if (!widget) return '';
+      return `<div class="dashboard-widget-row" data-widget-id="${id}"><input type="checkbox" checked data-widget-check="${id}" aria-label="نمایش ${widget.title}"><div><strong>${widget.title}</strong><small>${widget.description}</small></div><div class="widget-order"><button type="button" class="mini-button" data-widget-up="${id}" ${index === 0 ? 'disabled' : ''} aria-label="انتقال به بالا">↑</button><button type="button" class="mini-button" data-widget-down="${id}" ${index === editingWidgets.length - 1 ? 'disabled' : ''} aria-label="انتقال به پایین">↓</button></div></div>`;
+    })
+    .join('') + dashboardWidgets
+    .filter((widget) => !editingWidgets.includes(widget.id))
+    .map((widget) => `<div class="dashboard-widget-row" data-widget-id="${widget.id}"><input type="checkbox" data-widget-check="${widget.id}" aria-label="نمایش ${widget.title}"><div><strong>${widget.title}</strong><small>${widget.description}</small></div><div class="widget-order"></div></div>`)
+    .join('');
+}
+
+function openDashboardCustomizer(): void {
+  editingWidgets = [...dashboardOrder()];
+  openModal('dashboard-modal', 'dashboard-form', `<p class="eyebrow">داشبورد مدیریتی</p><h2>شخصی‌سازی شاخص‌ها</h2>
+    <p class="modal-hint">شاخص‌های موردنظرتان را انتخاب و با ↑ و ↓ مرتب کنید؛ این چیدمان به‌ازای همین کاربر و همین شرکت ذخیره می‌شود.</p>
+    <div class="dashboard-widget-list" id="dashboard-widget-list">${dashboardEditorRows()}</div>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="dashboard-modal">انصراف</button><button type="button" class="ghost-button" id="dashboard-reset">بازگشت به پیش‌فرض</button><button type="button" class="primary-button" id="dashboard-save">ذخیره‌ی چیدمان</button></div>`);
+  const list = document.querySelector<HTMLElement>('#dashboard-widget-list');
+  if (!list) return;
+  list.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    const up = target.closest<HTMLElement>('[data-widget-up]')?.dataset.widgetUp;
+    const down = target.closest<HTMLElement>('[data-widget-down]')?.dataset.widgetDown;
+    if (up) {
+      const index = editingWidgets.indexOf(up);
+      if (index > 0) { [editingWidgets[index - 1], editingWidgets[index]] = [editingWidgets[index], editingWidgets[index - 1]]; list.innerHTML = dashboardEditorRows(); }
+    }
+    if (down) {
+      const index = editingWidgets.indexOf(down);
+      if (index >= 0 && index < editingWidgets.length - 1) { [editingWidgets[index + 1], editingWidgets[index]] = [editingWidgets[index], editingWidgets[index + 1]]; list.innerHTML = dashboardEditorRows(); }
+    }
+  });
+  document.querySelector<HTMLButtonElement>('#dashboard-save')?.addEventListener('click', () => void saveDashboardLayoutChoice());
+  document.querySelector<HTMLButtonElement>('#dashboard-reset')?.addEventListener('click', () => void resetDashboardLayoutChoice());
+}
+
+async function saveDashboardLayoutChoice(): Promise<void> {
+  const checks = Array.from(document.querySelectorAll<HTMLInputElement>('[data-widget-check]'));
+  const kept = checks.filter((check) => check.checked).map((check) => check.dataset.widgetCheck ?? '').filter(Boolean);
+  const ordered = editingWidgets.filter((id) => kept.includes(id));
+  if (!ordered.length) { showToast('حداقل یک شاخص باید انتخاب شود.'); return; }
+  if (demoMode) {
+    localStorage.setItem(scopedKey('erp-dashboard-layout'), JSON.stringify(ordered));
+    dashboardLayout = ordered;
+    closeAnyModal('dashboard-modal');
+    render();
+    showToast('چیدمانِ شخصیِ داشبورد ذخیره شد (نسخه‌ی نمایشی).');
+    return;
+  }
+  const result = await apiFetch('/api/dashboard/layout', { method: 'PUT', body: JSON.stringify({ widgets: ordered }) });
+  if (!result?.ok) {
+    const payload = result ? ((await result.json().catch(() => ({}))) as { error?: string }).error : null;
+    showToast(payload ?? 'ذخیره‌ی چیدمان ناموفق بود.');
+    return;
+  }
+  dashboardLayout = ordered;
+  closeAnyModal('dashboard-modal');
+  render();
+  showToast('چیدمانِ شخصیِ داشبورد برای کاربر شما ذخیره شد.');
+}
+
+async function resetDashboardLayoutChoice(): Promise<void> {
+  if (!demoMode) {
+    const result = await apiFetch('/api/dashboard/layout', { method: 'DELETE' });
+    if (!result?.ok) { showToast('بازگشت به پیش‌فرض ناموفق بود.'); return; }
+  }
+  localStorage.removeItem(scopedKey('erp-dashboard-layout'));
+  dashboardLayout = null;
+  closeAnyModal('dashboard-modal');
+  render();
+  showToast('داشبورد به چیدمانِ پیش‌فرض برگشت.');
 }
 
 /** خروجی اکسل از جدول‌های گزارش */

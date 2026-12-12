@@ -25,6 +25,7 @@ import {
 } from './auth.js';
 import { verifyExternalCredential, googleEnabled, supabaseEnabled, defaultExternalRole, autoSignupEnabled, domainAllowed } from './external-auth.js';
 import { randomBytes } from 'node:crypto';
+import { generateTotpSecret, otpauthUri, verifyTotp } from './totp.js';
 import { analyzeBudget, applyActualFromAccounts, type BudgetLineInput } from './budget-engine.js';
 import { REPORT_SOURCES, runReport, type ReportDefinition } from './report-engine.js';
 import { estimateUnitCost, productionCost, type ProductionCostInput } from './manufacturing-engine.js';
@@ -190,6 +191,30 @@ async function readJsonBody<T>(request: IncomingMessage, result: ServerResponse)
  * سرویس عوض شده است (میزبانیِ موقت، چند نمونه، راه‌اندازیِ دوباره) یا نه؛
  * در غیر این صورت یک خطای ۴۰۱ ساده هیچ توضیحی به همراه ندارد.
  */
+/** نسخه‌ی برنامه از package.json — در /api/health برای مانیتورینگ منتشر می‌شود */
+const appVersion: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch { return '0.0.0'; }
+})();
+
+/** کاتالوگِ شاخص‌های داشبوردِ مدیریتی؛ چیدمانِ هر کاربر روی همین شناسه‌ها ساخته می‌شود */
+const dashboardWidgetCatalog: Array<{ id: string; title: string; description: string }> = [
+  { id: 'revenue', title: 'درآمد', description: 'جمع درآمد شناسایی‌شده از حساب‌ها' },
+  { id: 'expense', title: 'هزینه', description: 'جمع هزینه‌های دوره' },
+  { id: 'profit', title: 'سود / زیان خالص', description: 'تفاضل درآمد و هزینه با حاشیه سود' },
+  { id: 'cash', title: 'نقد و بانک', description: 'مانده حساب‌های نزد صندوق و بانک' },
+  { id: 'receivables', title: 'دریافتنی', description: 'مطالبات جاری از مشتریان' },
+  { id: 'payables', title: 'پرداختنی', description: 'بدهی‌های جاری به تأمین‌کنندگان' },
+  { id: 'docs-pending', title: 'اسناد در جریان', description: 'اسناد در انتظار تأیید در گردش کار' },
+  { id: 'docs-posted', title: 'اسناد قطعی', description: 'اسناد تأییدشده و منتشرشده' },
+  { id: 'payroll-count', title: 'تعداد فیش حقوق', description: 'فیش‌های حقوق صادرشده در دوره' },
+  { id: 'payroll-net', title: 'خالص پرداختی حقوق', description: 'جمع خالص پرداختی به کارکنان' },
+  { id: 'checks-receivable', title: 'چک‌های دریافتنی', description: 'جمع چک‌های در جریان وصول' },
+  { id: 'checks-payable', title: 'چک‌های پرداختنی', description: 'جمع چک‌های پرداختنی نشسته' },
+];
+
 const serverId = randomUUID().slice(0, 8);
 const serverStartedAt = Date.now();
 const serverHeaders = (): Record<string, string> => ({ 'X-Server-Id': serverId, 'X-Secret-Id': secretFingerprint() });
@@ -410,7 +435,58 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
   const route = async (): Promise<void> => {
     if (path === '/api/health') {
       const statistics = await store.stats();
-      send(result, response({ ok: true, service: 'erp-api', storage: usingDatabase ? 'postgresql' : 'file', database: usingDatabase, serverId, secretId: secretFingerprint(), uptimeSeconds: Math.round((Date.now() - serverStartedAt) / 1000), statistics, timestamp: new Date().toISOString() }));
+      send(result, response({ ok: true, service: 'erp-api', storage: usingDatabase ? 'postgresql' : 'file', database: usingDatabase, serverId, secretId: secretFingerprint(), uptimeSeconds: Math.round((Date.now() - serverStartedAt) / 1000), version: appVersion, memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)), nodeVersion: process.version, statistics, timestamp: new Date().toISOString() }));
+      return;
+    }
+
+    /* ------------------- داشبوردِ مدیریتیِ شخصی‌سازی‌شونده ------------------- */
+
+    /** فهرستِ شاخص‌های در دسترسِ داشبورد (کاتالوگِ مرجع) */
+    if (path === '/api/dashboard/widgets' && request.method === 'GET') {
+      if (!authenticate(request)) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      send(result, response({ data: dashboardWidgetCatalog }));
+      return;
+    }
+
+    if (path === '/api/dashboard/layout' && request.method === 'GET') {
+      const payload = authenticate(request);
+      if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      const organizationId = resolveOrganization(request, payload);
+      const saved = await store.getDashboardLayout(organizationId, payload.sub);
+      send(result, response({
+        widgets: saved?.widgets ?? null,
+        defaultWidgets: dashboardWidgetCatalog.map((widget) => widget.id),
+        updatedAt: saved?.updatedAt ?? null,
+        customized: Boolean(saved),
+      }));
+      return;
+    }
+
+    if (path === '/api/dashboard/layout' && (request.method === 'PUT' || request.method === 'POST')) {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const input = await readJsonBody<{ widgets?: string[] }>(request, result);
+      if (!input) return;
+      const incoming = Array.isArray(input.widgets) ? input.widgets.map((widget) => String(widget)) : [];
+      const validIds = dashboardWidgetCatalog.map((widget) => widget.id);
+      const unknown = incoming.filter((widget) => !validIds.includes(widget));
+      if (unknown.length) { fail(result, `شاخص‌های ناشناس: ${unknown.join('، ')}`, 400); return; }
+      if (!incoming.length) { fail(result, 'حداقل یک شاخص باید انتخاب شود؛ برای بازگشت به پیش‌فرض از DELETE استفاده کنید.', 400); return; }
+      if (new Set(incoming).size !== incoming.length) { fail(result, 'هر شاخص فقط یک‌بار می‌تواند انتخاب شود.', 400); return; }
+      const organizationId = resolveOrganization(request, payload);
+      const record = await store.saveDashboardLayout(organizationId, payload.sub, incoming, payload.username);
+      await store.recordAudit({ actor: payload.username, action: 'dashboard.layout', entity: 'dashboard', entityId: record.id, detail: `${incoming.length} شاخص` });
+      send(result, response({ widgets: record.widgets, updatedAt: record.updatedAt }));
+      return;
+    }
+
+    if (path === '/api/dashboard/layout' && request.method === 'DELETE') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const organizationId = resolveOrganization(request, payload);
+      const removed = await store.resetDashboardLayout(organizationId, payload.sub);
+      await store.recordAudit({ actor: payload.username, action: 'dashboard.layout', entity: 'dashboard', detail: 'بازگشت به پیش‌فرض' });
+      send(result, response({ reset: removed }));
       return;
     }
 
@@ -482,14 +558,14 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       await store.setUserLastLogin(user.id);
       await store.recordAudit({ actor: user.username, action: 'login.google', entity: 'user', entityId: user.id }).catch(() => undefined);
       send(result, sessionResponse(request, {
-        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName },
+        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
         token, refreshToken,
       }, token));
       return;
     }
 
     if (path === '/api/auth/login' && request.method === 'POST') {
-      const input = await readJsonBody<{ username?: string; password?: string; remember?: boolean }>(request, result);
+      const input = await readJsonBody<{ username?: string; password?: string; remember?: boolean; twoFactorCode?: string }>(request, result);
       if (!input) return;
       const username = String(input.username ?? '').trim().toLowerCase();
       const limiter = rateLimit(`login:${username}|${clientKey(request)}`, 8);
@@ -509,6 +585,21 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
         fail(result, 'نام کاربری یا رمز عبور صحیح نیست', 401);
         return;
       }
+      // ورود دومرحله‌ای: اگر حساب فعال شده باشد، کدِ شش‌رقمی الزامی است
+      if (user.twoFactorEnabled) {
+        const code = String(input.twoFactorCode ?? '').trim();
+        if (!code) {
+          fail(result, 'این حساب ورود دومرحله‌ای دارد؛ کدِ شش‌رقمی برنامه‌ی احرازکننده را وارد کنید.', 401, 'TWO_FACTOR_REQUIRED');
+          return;
+        }
+        const secret = user.twoFactorSecret ?? '';
+        if (!secret || !verifyTotp(secret, code)) {
+          await store.recordAudit({ actor: username, action: 'login.2fa.failed', entity: 'user', detail: 'کد دومرحله‌ای نادرست' }).catch(() => undefined);
+          fail(result, 'کد دومرحله‌ای نادرست است؛ دوباره تلاش کنید.', 401, 'TWO_FACTOR_INVALID');
+          return;
+        }
+        await store.recordAudit({ actor: username, action: 'login.2fa', entity: 'user', entityId: user.id }).catch(() => undefined);
+      }
       const claims = { sub: user.id, username: user.username, displayName: user.displayName, role: user.role };
       const token = signToken(claims, ACCESS_TTL_SECONDS);
       // نشست همیشه ۳۰ روزه است؛ «مرا به خاطر بسپار» فقط محلِ نگه‌داری در مرورگر را تعیین می‌کند
@@ -520,7 +611,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       await store.setUserLastLogin(user.id);
       await store.recordAudit({ actor: user.username, action: 'login', entity: 'user', entityId: user.id });
       send(result, sessionResponse(request, {
-        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName },
+        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
         token, refreshToken,
       }, token));
       return;
@@ -573,7 +664,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
           await store.recordAudit({ actor: claims.username, action: 'session_restored', entity: 'session', detail: 'نشست پس از پاک شدنِ پایگاه داده بازیابی شد' });
           const restoredAccess = signToken(fresh, ACCESS_TTL_SECONDS);
           send(result, sessionResponse(request, {
-            user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName },
+            user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
             token: restoredAccess,
             refreshToken: restoredToken,
           }, restoredAccess));
@@ -585,7 +676,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       await store.persistRefreshTokens();
       const rotatedAccess = signToken(fresh, ACCESS_TTL_SECONDS);
       send(result, sessionResponse(request, {
-        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName },
+        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
         token: rotatedAccess,
         refreshToken: rotation.token,
       }, rotatedAccess));
@@ -608,7 +699,61 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
     if (path === '/api/me' && request.method === 'GET') {
       const payload = authenticate(request);
       if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
-      send(result, response({ user: { id: payload.sub, username: payload.username, name: payload.displayName, role: roleTitle(payload.role), roleId: payload.role, permissions: permissionsOf(payload.role), organization: organizationName }, expiresAt: new Date(payload.exp * 1000).toISOString() }));
+      send(result, response({ user: { id: payload.sub, username: payload.username, name: payload.displayName, role: roleTitle(payload.role), roleId: payload.role, permissions: permissionsOf(payload.role), organization: organizationName, twoFactorEnabled: store.twoFactorStatusOf(payload.sub) }, expiresAt: new Date(payload.exp * 1000).toISOString() }));
+      return;
+    }
+
+    /* ------------------------- ورود دومرحله‌ای (2FA) ------------------------- */
+
+    /** ساختِ رمزِ پایه‌ی جدید برای ثبت در برنامه‌ی احرازکننده */
+    if (path === '/api/auth/2fa/setup' && request.method === 'POST') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const limiter = rateLimit(`2fa-setup:${clientKey(request)}`, 10);
+      if (!limiter.allowed) { fail(result, `تلاش‌های زیاد بود؛ ${limiter.retryAfter} ثانیه دیگر دوباره تلاش کنید.`, 429); return; }
+      const secret = generateTotpSecret();
+      await store.setPendingTwoFactorSecret(payload.sub, secret);
+      await store.recordAudit({ actor: payload.username, action: '2fa.setup', entity: 'user', entityId: payload.sub });
+      send(result, response({ secret, otpauth: otpauthUri(secret, payload.username), hint: 'رمز را در برنامه‌ی احرازکننده (Google Authenticator و مانند آن) ثبت کنید و سپس کدِ شش‌رقمی را برای تأیید بفرستید.' }));
+      return;
+    }
+
+    /** تأییدِ نخستین کد و فعال‌سازیِ رسمی 2FA */
+    if (path === '/api/auth/2fa/verify' && request.method === 'POST') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const input = await readJsonBody<{ code?: string }>(request, result);
+      if (!input) return;
+      const limiter = rateLimit(`2fa-verify:${clientKey(request)}`, 12);
+      if (!limiter.allowed) { fail(result, `تلاش‌های زیاد بود؛ ${limiter.retryAfter} ثانیه دیگر دوباره تلاش کنید.`, 429); return; }
+      const user = await store.findUser(payload.username);
+      if (!user?.twoFactorSecret) { fail(result, 'رمزِ پایه‌ای برای تأیید وجود ندارد؛ ابتدا «آماده‌سازی» را انجام دهید.', 400); return; }
+      if (!verifyTotp(user.twoFactorSecret, String(input.code ?? ''))) {
+        await store.recordAudit({ actor: payload.username, action: '2fa.verify.failed', entity: 'user', entityId: payload.sub }).catch(() => undefined);
+        fail(result, 'کد دومرحله‌ای نادرست است؛ دوباره تلاش کنید.', 400);
+        return;
+      }
+      await store.enableTwoFactor(payload.sub);
+      await store.recordAudit({ actor: payload.username, action: '2fa.enable', entity: 'user', entityId: payload.sub });
+      send(result, response({ enabled: true, hint: 'از این پس در ورود، کدِ شش‌رقمی برنامه‌ی احرازکننده پرسیده می‌شود.' }));
+      return;
+    }
+
+    /** خاموش‌کردن 2FA — فقط با گذرواژه‌ی خودِ کاربر */
+    if (path === '/api/auth/2fa/disable' && request.method === 'POST') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const input = await readJsonBody<{ password?: string }>(request, result);
+      if (!input) return;
+      const user = await store.findUser(payload.username);
+      if (!user || !verifyPassword(String(input.password ?? ''), user.passwordHash)) {
+        await store.recordAudit({ actor: payload.username, action: '2fa.disable.failed', entity: 'user', entityId: payload.sub }).catch(() => undefined);
+        fail(result, 'گذرواژه نادرست است؛ خاموش‌کردن دومرحله‌ای انجام نشد.', 401);
+        return;
+      }
+      await store.disableTwoFactor(payload.sub);
+      await store.recordAudit({ actor: payload.username, action: '2fa.disable', entity: 'user', entityId: payload.sub });
+      send(result, response({ enabled: false }));
       return;
     }
 
