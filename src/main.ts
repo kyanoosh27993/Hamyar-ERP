@@ -3355,7 +3355,14 @@ async function loadServerDataInner(): Promise<boolean> {
   if (checkRows?.ok) checks = ((await checkRows.json()) as CheckRecordItem[]);
   if (checkTotals?.ok) checksSummary = ((await checkTotals.json()) as ChecksSummary);
   if (insight?.ok) insights = ((await insight.json()) as InsightSummary);
-  if (dashboardLayoutResult?.ok) dashboardLayout = ((await dashboardLayoutResult.json()) as { widgets: string[] | null }).widgets;
+  if (dashboardLayoutResult?.ok) {
+    const layoutPayload = (await dashboardLayoutResult.json()) as { widgets: string[] | null; updatedAt: string | null };
+    // پاسخِ GET که پیش از آخرین ذخیره‌ی کاربر رفته باشد، چیدمانِ تازه را با null جایگزین نمی‌کند
+    if (!dashboardLayoutUpdatedAt || (layoutPayload.updatedAt && layoutPayload.updatedAt >= dashboardLayoutUpdatedAt)) {
+      dashboardLayout = layoutPayload.widgets;
+      dashboardLayoutUpdatedAt = layoutPayload.updatedAt;
+    }
+  }
   return before !== JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
 }
 
@@ -3686,14 +3693,17 @@ const dashboardWidgets: DashboardWidgetDef[] = [
 ];
 /** چیدمانِ شخصیِ کاربر؛ null یعنی پیش‌فرض (همه‌ی شاخص‌ها به ترتیبِ کاتالوگ) */
 let dashboardLayout: string[] | null = null;
+/** زمانِ آخرین ذخیره‌ی چیدمان؛ برای ردکردنِ پاسخ‌های کهنه‌ی GET که پیش از ذخیره رفته‌اند */
+let dashboardLayoutUpdatedAt: string | null = null;
 
 /** ترتیبِ نهایی نمایش: چیدمانِ ذخیره‌شده + شاخص‌های جدیدِ ناشناخته در انتها */
+/** ترتیبِ نهایی نمایش: چیدمانِ ذخیره‌شده‌ی کاربر؛ در نبودِ آن، همه‌ی شاخص‌ها به ترتیبِ کاتالوگ.
+ *  چیدمانِ ذخیره‌شده دقیقاً همان انتخابِ کاربر است؛ برای دیدنِ شاخص‌های تازه‌ی نسخه‌های بعدی،
+ *  «بازگشت به پیش‌فرض» در پنجره‌ی شخصی‌سازی در دسترس است. */
 function dashboardOrder(): string[] {
   const valid = dashboardWidgets.map((widget) => widget.id);
   const chosen = (demoMode ? readLocalDashboardLayout() : dashboardLayout) ?? valid;
-  const ordered = chosen.filter((id) => valid.includes(id));
-  for (const id of valid) if (!ordered.includes(id)) ordered.push(id);
-  return ordered;
+  return chosen.filter((id) => valid.includes(id));
 }
 
 function readLocalDashboardLayout(): string[] | null {
@@ -3799,7 +3809,9 @@ async function saveDashboardLayoutChoice(): Promise<void> {
     showToast(payload ?? 'ذخیره‌ی چیدمان ناموفق بود.');
     return;
   }
-  dashboardLayout = ordered;
+  const savedPayload = ((await result.json().catch(() => ({}))) as { widgets?: string[]; updatedAt?: string });
+  dashboardLayout = savedPayload.widgets ?? ordered;
+  dashboardLayoutUpdatedAt = savedPayload.updatedAt ?? new Date().toISOString();
   closeAnyModal('dashboard-modal');
   render();
   showToast('چیدمانِ شخصیِ داشبورد برای کاربر شما ذخیره شد.');
@@ -3812,6 +3824,7 @@ async function resetDashboardLayoutChoice(): Promise<void> {
   }
   localStorage.removeItem(scopedKey('erp-dashboard-layout'));
   dashboardLayout = null;
+  dashboardLayoutUpdatedAt = null;
   closeAnyModal('dashboard-modal');
   render();
   showToast('داشبورد به چیدمانِ پیش‌فرض برگشت.');
