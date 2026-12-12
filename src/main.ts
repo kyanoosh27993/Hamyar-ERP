@@ -1,5 +1,15 @@
 import './styles.css';
 import './login-modern.css';
+import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_INTERVALS,
+  filterNotifications,
+  normalizeNotificationSettings,
+  notificationSignature,
+  selectNewNotifications,
+} from './notifications-core';
+import type { AppNotificationItem, NotificationCategory, NotificationSettings } from './notifications-core';
 
 /**
  * آدرس پایه‌ی API. مقدار پیش‌فرض نسبی است («» همین origin) تا اپلیکیشن روی هر هاستی
@@ -4074,11 +4084,15 @@ function confirmDialog(title: string, message: string, onConfirm: () => void): v
   });
 }
 
-/** اعلان‌های سیستم: سررسید چک‌ها، هشدارهای بودجه، موجودی کم و اسناد پیش‌نویس */
-function notificationsMarkup(): string {
+/**
+ * منبعِ واحدِ حقیقتِ اعلان‌های سیستمی: سررسید چک‌ها، هشدارهای بودجه،
+ * موجودی کم و اسناد پیش‌نویس — هم پنلِ داخل‌برنامه‌ای و هم اعلان‌های
+ * سیستمِ عامل (PWA) از همین تابع تغذیه می‌شوند تا هیچ‌گاه ناهماهنگ نشوند.
+ */
+function collectSystemNotifications(): AppNotificationItem[] {
   const today = new Date();
   const soon = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const items: Array<{ title: string; detail: string; level: 'critical' | 'warning' | 'info' }> = [];
+  const items: AppNotificationItem[] = [];
 
   checks
     .filter((check) => check.status === 'در جریان وصول' && new Date(check.dueDate) <= soon)
@@ -4086,10 +4100,11 @@ function notificationsMarkup(): string {
       title: `سررسید چک ${check.number}`,
       detail: `${check.direction} · ${check.bank} · ${check.amount.toLocaleString('fa-IR')} ریال · ${check.dueDate}`,
       level: new Date(check.dueDate) < today ? 'critical' : 'warning',
+      category: 'checks',
     }));
 
   const analysis = budgetAnalysis ?? localBudgetAnalysis();
-  analysis.alerts.forEach((alert) => items.push({ title: `بودجه: ${alert.title}`, detail: alert.message, level: alert.severity }));
+  analysis.alerts.forEach((alert) => items.push({ title: `بودجه: ${alert.title}`, detail: alert.message, level: alert.severity, category: 'budget' }));
 
   inventoryItems
     .filter((item) => item.quantity <= item.minimumQuantity)
@@ -4097,10 +4112,18 @@ function notificationsMarkup(): string {
       title: `موجودی کم: ${item.title}`,
       detail: `موجودی ${item.quantity} ${item.unit} · حداقل ${item.minimumQuantity}`,
       level: 'warning',
+      category: 'inventory',
     }));
 
   const pending = journals.filter((journal) => journal.status === 'پیش‌نویس');
-  if (pending.length) items.push({ title: 'اسناد پیش‌نویس', detail: `${pending.length} سند هنوز قطعی نشده است`, level: 'info' });
+  if (pending.length) items.push({ title: 'اسناد پیش‌نویس', detail: `${pending.length} سند هنوز قطعی نشده است`, level: 'info', category: 'drafts' });
+
+  return items;
+}
+
+/** نمایشِ اعلان‌های سیستمی داخل پنجره‌ی اعلان‌ها (منبع: collectSystemNotifications) */
+function notificationsMarkup(): string {
+  const items = collectSystemNotifications();
 
   return `<div class="notification-list">
     ${items.length ? items.map((item) => `<div class="notification-item ${item.level}">
@@ -4110,11 +4133,262 @@ function notificationsMarkup(): string {
   </div>`;
 }
 
+/* ===================== اعلان‌های PWA (اعلانِ سیستمِ عامل) ===================== */
+
+const NOTIFICATION_SETTINGS_KEY = 'erp-notification-settings';
+const NOTIFICATION_SEEN_KEY = 'erp-notification-seen';
+type BrowserPermission = 'granted' | 'denied' | 'default' | 'unsupported';
+
+/** تنظیماتِ اعلان‌ها به‌ازای هر کاربر در هر شرکت جداگانه ذخیره می‌شود (بدون همگام‌سازی سرور) */
+function readNotificationSettings(): NotificationSettings {
+  return normalizeNotificationSettings(readKey<unknown>(NOTIFICATION_SETTINGS_KEY, null));
+}
+
+function writeNotificationSettings(settings: NotificationSettings): void {
+  localStorage.setItem(scopedKey(NOTIFICATION_SETTINGS_KEY), JSON.stringify(settings));
+}
+
+/** mapِ «دیده‌شده‌ها» برای جلوگیری از اعلانِ تکراری (امضا ← زمانِ آخرین نمایش) */
+function readSeenNotifications(): Record<string, number> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(scopedKey(NOTIFICATION_SEEN_KEY)) ?? '{}') as Record<string, unknown>;
+    const seen: Record<string, number> = {};
+    for (const [signature, seenAt] of Object.entries(raw)) {
+      if (typeof seenAt === 'number' && Number.isFinite(seenAt)) seen[signature] = seenAt;
+    }
+    return seen;
+  } catch {
+    return {};
+  }
+}
+
+function writeSeenNotifications(seen: Record<string, number>): void {
+  localStorage.setItem(scopedKey(NOTIFICATION_SEEN_KEY), JSON.stringify(seen));
+}
+
+/** وضعیتِ مجوزِ اعلان در مرورگرِ فعلی */
+function notificationPermissionState(): BrowserPermission {
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+  return Notification.permission;
+}
+
+/** درخواستِ مجوز فقط با حرکتِ کاربر (کلیک)؛ هرگز بی‌اجازه اعلان نمی‌فرستیم */
+async function requestNotificationPermission(): Promise<BrowserPermission> {
+  const state = notificationPermissionState();
+  if (state === 'unsupported' || state !== 'default') return state;
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return notificationPermissionState();
+  }
+}
+
+/**
+ * نمایشِ یک اعلانِ سیستمی. اگر کارگرِ سرویس ثبت شده باشد از
+ * registration.showNotification استفاده می‌شود (وقتی برنامه در پس‌زمینه یا
+ * بسته است هم کار می‌کند)؛ در غیر این صورت از API مستقیمِ Notification.
+ */
+async function showAppNotification(item: AppNotificationItem): Promise<void> {
+  if (notificationPermissionState() !== 'granted') return;
+  const options: NotificationOptions = {
+    body: item.detail,
+    dir: 'rtl',
+    lang: 'fa',
+    tag: notificationSignature(item),
+    icon: './icons/icon.svg',
+    badge: './icons/maskable.svg',
+    data: { url: './' },
+  };
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration) {
+        await registration.showNotification(item.title, options);
+        return;
+      }
+    }
+    new Notification(item.title, options);
+  } catch {
+    /* اعلان نتوانست نمایش داده شود؛ بی‌صدا ادامه می‌دهیم */
+  }
+}
+
+/** نشانِ تعداد اعلان‌های در انتظار روی آیکون برنامه (در صورت پشتیبانی مرورگر) */
+function updateAppBadge(count: number): void {
+  const nav = navigator as Navigator & {
+    setAppBadge?: (count?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  try {
+    if (count > 0) void nav.setAppBadge?.(count)?.catch(() => undefined);
+    else void nav.clearAppBadge?.()?.catch(() => undefined);
+  } catch {
+    /* Badge API پشتیبانی نمی‌شود */
+  }
+}
+
+/**
+ * تحویلِ اعلان‌های تازه: از منبعِ واحدِ حقیقت می‌خواند، بر اساس تنظیماتِ دسته‌ها
+ * فیلتر می‌کند، تکراری‌های بازه‌ی TTL را حذف می‌کند و موارد تازه را نمایش می‌دهد.
+ */
+async function deliverSystemNotifications(): Promise<void> {
+  if (!session) return; // فقط برای کاربرِ واردشده
+  const settings = readNotificationSettings();
+  if (!settings.enabled || notificationPermissionState() !== 'granted') {
+    updateAppBadge(0);
+    return;
+  }
+  const items = filterNotifications(collectSystemNotifications(), settings);
+  updateAppBadge(items.length);
+  if (!items.length) return;
+  const { fresh, seen } = selectNewNotifications(items, readSeenNotifications(), Date.now());
+  writeSeenNotifications(seen);
+  for (const item of fresh) await showAppNotification(item);
+}
+
+let notificationSchedulerTimer: number | undefined;
+let notificationVisibilityHooked = false;
+
+/** بازآراییِ زمان‌بند با فاصله‌ی انتخابیِ کاربر */
+function restartNotificationScheduler(): void {
+  if (notificationSchedulerTimer !== undefined) window.clearInterval(notificationSchedulerTimer);
+  const intervalMs = readNotificationSettings().intervalMinutes * 60 * 1000;
+  notificationSchedulerTimer = window.setInterval(() => { void deliverSystemNotifications(); }, intervalMs);
+  if (!notificationVisibilityHooked) {
+    notificationVisibilityHooked = true;
+    // با بازگشتِ کاربر به برنامه، یک بررسیِ فوری انجام می‌شود
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void deliverSystemNotifications();
+    });
+  }
+}
+
+/** آغازِ زمان‌بند در بوتِ برنامه: یک بررسیِ ملایم پس از بارگذاری، سپس دوره‌ای */
+function startNotificationScheduler(): void {
+  window.setTimeout(() => { void deliverSystemNotifications(); }, 6000);
+  restartNotificationScheduler();
+}
+
+/* ---------- رابطِ کاربریِ تنظیماتِ اعلان‌ها (داخل پنجره‌ی اعلان‌ها) ---------- */
+
+function notificationPermissionChip(state: BrowserPermission): string {
+  switch (state) {
+    case 'granted': return '<span class="notif-chip ok">مجاز</span>';
+    case 'denied': return '<span class="notif-chip blocked">مسدود</span>';
+    case 'default': return '<span class="notif-chip">بدون مجوز</span>';
+    default: return '<span class="notif-chip blocked">پشتیبانی نمی‌شود</span>';
+  }
+}
+
+function notificationSettingsMarkup(): string {
+  const state = notificationPermissionState();
+  const settings = readNotificationSettings();
+  const head = `<div class="notif-settings-head"><h3>اعلان‌های مرورگر (PWA)</h3>${notificationPermissionChip(state)}</div>`;
+
+  if (state === 'unsupported') {
+    return `<div class="notif-settings">${head}<p class="modal-hint">مرورگر شما از اعلان‌های سیستم پشتیبانی نمی‌کند؛ اعلان‌ها همچنان در همین پنجره نمایش داده می‌شوند.</p></div>`;
+  }
+  if (state === 'denied') {
+    return `<div class="notif-settings">${head}<p class="modal-hint">اعلان‌ها برای این وبگاه مسدود شده است. برای فعال‌سازی، از تنظیماتِ مرورگر (آیکونِ قفل در نوارِ نشانی) اجازه‌ی «اعلان‌ها» را بر «مجاز» بگذارید و صفحه را دوباره بارگذاری کنید.</p></div>`;
+  }
+  if (state === 'default') {
+    return `<div class="notif-settings">${head}<p class="modal-hint">با فعال‌سازی، موارد مهم (سررسید چک، هشدار بودجه، موجودی کم و اسناد پیش‌نویس) حتی وقتی برنامه باز نیست، به‌صورت اعلانِ سیستم نمایش داده می‌شود. هرگز بدون اجازه‌ی شما اعلان نمی‌فرستیم.</p><div class="notif-actions"><button type="button" class="primary-button" id="enable-notifications">فعال‌سازی اعلان‌های مرورگر</button></div></div>`;
+  }
+
+  return `<div class="notif-settings">${head}
+    <label class="notif-switch main-switch"><input type="checkbox" id="notif-enabled" ${settings.enabled ? 'checked' : ''} /><span>دریافتِ اعلان‌های خودکار</span></label>
+    <div class="notif-cats">${NOTIFICATION_CATEGORIES.map((category) => `<label class="notif-switch"><input type="checkbox" data-notif-cat="${category.id}" ${settings.categories[category.id] ? 'checked' : ''} /><span>${category.icon} ${category.label}</span></label>`).join('')}</div>
+    <label class="notif-interval">فاصله‌ی بررسی
+      <select id="notif-interval">${NOTIFICATION_INTERVALS.map((minutes) => `<option value="${minutes}" ${minutes === settings.intervalMinutes ? 'selected' : ''}>هر ${minutes.toLocaleString('fa-IR')} دقیقه</option>`).join('')}</select>
+    </label>
+    <div class="notif-actions"><button type="button" class="btn-cancel" id="test-notification">اعلان آزمایشی</button></div>
+    <p class="modal-hint">تغییرات بلافاصله ذخیره می‌شود؛ هر موردِ مهم حداکثر یک‌بار در هر ۶ ساعت اعلان می‌شود تا مزاحم نشود.</p>
+  </div>`;
+}
+
+/** اتصالِ رویدادهای بخش تنظیماتِ اعلان‌ها (پس از هر باز شدنِ پنجره) */
+function wireNotificationSettingsUI(): void {
+  document.querySelector<HTMLButtonElement>('#enable-notifications')?.addEventListener('click', () => {
+    void enableBrowserNotifications();
+  });
+  document.querySelector<HTMLButtonElement>('#test-notification')?.addEventListener('click', () => {
+    void deliverTestNotification();
+  });
+  document.querySelector<HTMLInputElement>('#notif-enabled')?.addEventListener('change', (event) => {
+    const checkbox = event.currentTarget as HTMLInputElement;
+    const settings = readNotificationSettings();
+    settings.enabled = checkbox.checked;
+    writeNotificationSettings(settings);
+    restartNotificationScheduler();
+    showToast(settings.enabled ? 'اعلان‌های خودکار روشن شد.' : 'اعلان‌های خودکار خاموش شد.');
+    if (settings.enabled) void deliverSystemNotifications();
+    else updateAppBadge(0);
+  });
+  document.querySelectorAll<HTMLInputElement>('input[data-notif-cat]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const settings = readNotificationSettings();
+      const category = input.dataset.notifCat as NotificationCategory;
+      if (category in settings.categories) settings.categories[category] = input.checked;
+      writeNotificationSettings(settings);
+      showToast('دسته‌های اعلان به‌روزرسانی شد.');
+      void deliverSystemNotifications();
+    });
+  });
+  document.querySelector<HTMLSelectElement>('#notif-interval')?.addEventListener('change', (event) => {
+    const select = event.currentTarget as HTMLSelectElement;
+    const settings = readNotificationSettings();
+    const value = Number(select.value);
+    settings.intervalMinutes = NOTIFICATION_INTERVALS.includes(value) ? value : DEFAULT_NOTIFICATION_SETTINGS.intervalMinutes;
+    writeNotificationSettings(settings);
+    restartNotificationScheduler();
+    showToast('فاصله‌ی بررسی اعلان‌ها به‌روزرسانی شد.');
+  });
+}
+
+/** فعال‌سازیِ اعلان‌ها: درخواستِ مجوز، ذخیره‌ی تنظیم و بازخوردِ فوری */
+async function enableBrowserNotifications(): Promise<void> {
+  const state = await requestNotificationPermission();
+  if (state === 'granted') {
+    const settings = readNotificationSettings();
+    settings.enabled = true;
+    writeNotificationSettings(settings);
+    restartNotificationScheduler();
+    showToast('اعلان‌های مرورگر فعال شد.');
+    void deliverSystemNotifications();
+    closeModal('notifications-modal');
+    openNotifications(); // بازگشایی برای نمایشِ تنظیماتِ کامل
+  } else if (state === 'denied') {
+    showToast('اجازه‌ی اعلان داده نشد؛ می‌توانید بعداً از تنظیماتِ مرورگر فعال کنید.');
+    closeModal('notifications-modal');
+    openNotifications();
+  } else if (state === 'unsupported') {
+    showToast('مرورگر شما از اعلان پشتیبانی نمی‌کند.');
+  }
+}
+
+/** اعلانِ آزمایشی برای اطمینانِ کاربر از درستیِ کار */
+async function deliverTestNotification(): Promise<void> {
+  if (notificationPermissionState() !== 'granted') {
+    await enableBrowserNotifications();
+    return;
+  }
+  await showAppNotification({
+    title: 'اعلان آزمایشی همیار',
+    detail: 'اگر این پیام را می‌بینید، اعلان‌های مرورگر درست کار می‌کنند.',
+    level: 'info',
+    category: 'drafts',
+  });
+  showToast('اعلان آزمایشی ارسال شد.');
+}
+
 function openNotifications(): void {
   openModal('notifications-modal', 'notifications-form', `<h2>اعلان‌ها</h2>
     <p class="modal-hint">موارد نیازمند توجه بر اساس داده‌های واقعی شما</p>
+    ${notificationSettingsMarkup()}
+    <div class="notif-divider"><h3>اعلان‌های فعلی</h3></div>
     ${notificationsMarkup()}
     <div class="modal-actions"><button type="button" class="btn-cancel" data-close="notifications-modal">بستن</button></div>`);
+  wireNotificationSettingsUI();
 }
 
 function openConnectionDetails(): void {
@@ -5861,6 +6135,8 @@ render();
 // پایشِ ملایمِ وضعیت اتصال (دیگر در هر بازسازی درخواست ارسال نمی‌شود)
 startStatusMonitor();
 registerServiceWorker();
+// زمان‌بندِ اعلان‌های PWA: بررسیِ دوره‌ایِ موارد مهم و نمایشِ اعلانِ سیستم
+startNotificationScheduler();
 
 function closeAnyModal(id: string): void { document.querySelector(`#${id}`)?.remove(); }
 

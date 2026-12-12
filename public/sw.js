@@ -5,8 +5,10 @@
    - دارایی‌های برنامه (JS/CSS/فونت/آیکون) با راهبرد «کش و به‌روزرسانی در پس‌زمینه»
      نگه داشته می‌شوند تا برنامه بدون اینترنت هم باز شود.
    - درخواست‌های API هرگز کش نمی‌شوند (داده‌های مالی باید زنده باشند).
+   - اعلان‌های سروری (push) و کلیکِ اعلان هم در همین کارگر سرویس مدیریت می‌شوند تا
+     حتی وقتی برنامه باز نیست، پیام‌های مهم به کاربر برسند.
    ===================================================================== */
-const VERSION = 'hamyar-v4';
+const VERSION = 'hamyar-v5';
 const APP_CACHE = `${VERSION}-app`;
 const OFFLINE_URL = './index.html';
 
@@ -83,4 +85,61 @@ self.addEventListener('fetch', (event) => {
 /** پیام از برنامه برای به‌روزرسانیِ فوری */
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
+});
+
+/* ===================== اعلان‌های PWA ===================== */
+
+/**
+ * دریافتِ پیامِ سروری (Push API).
+ * Payload حتماً JSON نیست؛ پس با مراقبت تجزیه می‌شود تا اعلانِ خراب،
+ * کل کارگر سرویس را نیندازد. ساختارِ پیشنهادیِ payload:
+ *   { "title": "...", "body": "...", "tag": "...", "url": "..." }
+ * فعلاً سرورِ push نداریم؛ ولی این هندلر آماده است تا در آینده تنها با
+ * افزودنِ کلیدهای VAPID و فراخوانیِ push از سمت سرور فعال شود.
+ */
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      payload = { body: event.data.text() };
+    }
+  }
+  if (!payload || typeof payload !== 'object') payload = {};
+  const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : 'همیار';
+  const body = typeof payload.body === 'string' && payload.body.trim()
+    ? payload.body.trim()
+    : 'پیام تازه‌ای از همیار دریافت شد.';
+  const options = {
+    body,
+    dir: 'rtl',
+    lang: 'fa',
+    tag: typeof payload.tag === 'string' && payload.tag ? payload.tag : 'hamyar-push',
+    icon: './icons/icon.svg',
+    badge: './icons/maskable.svg',
+    data: { url: typeof payload.url === 'string' && payload.url ? payload.url : './' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+/**
+ * کلیکِ روی اعلان: اولین پنجره‌ی بازِ برنامه فوکوس می‌شود؛
+ * اگر هیچ پنجره‌ای باز نباشد، نشانیِ داخلِ اعلان باز می‌شود.
+ */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data && typeof event.notification.data === 'object' ? event.notification.data : {};
+  const url = typeof data.url === 'string' && data.url ? data.url : './';
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((windowClients) => {
+        for (const client of windowClients) {
+          if ('focus' in client) return client.focus();
+        }
+        return self.clients.openWindow(url);
+      })
+      .catch(() => self.clients.openWindow(url)),
+  );
 });
