@@ -145,7 +145,7 @@
 
 ```bash
 # ۱) کد را بگیرید
-git clone https://github.com/kianooshQavidel/Hamyar-ERP.git
+git clone https://github.com/kyanoosh27993/Hamyar-ERP.git
 cd Hamyar-ERP
 
 # ۲) وابستگی‌ها را نصب کنید
