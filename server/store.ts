@@ -388,7 +388,7 @@ function load(): Database {
        * درونِ پایگاه داده هم نگه می‌داریم تا با پشتیبان‌ها جابه‌جا شود و با پاک شدنِ
        * فایلِ کلید، نشست‌ها از بین نروند.
        */
-      if (!database.jwtSecret && process.env.RAHKAR_GENERATED_SECRET === '1' && process.env.JWT_SECRET) {
+      if (!database.jwtSecret && process.env.HAMYAR_GENERATED_SECRET === '1' && process.env.JWT_SECRET) {
         database.jwtSecret = process.env.JWT_SECRET;
         void persist(database);
       }
@@ -400,7 +400,7 @@ function load(): Database {
     }
   }
   const fresh = emptyDatabase();
-  if (process.env.RAHKAR_GENERATED_SECRET === '1' && process.env.JWT_SECRET) fresh.jwtSecret = process.env.JWT_SECRET;
+  if (process.env.HAMYAR_GENERATED_SECRET === '1' && process.env.JWT_SECRET) fresh.jwtSecret = process.env.JWT_SECRET;
   cache = fresh;
   return cache;
 }

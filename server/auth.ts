@@ -133,7 +133,7 @@ export const usingEphemeralSecret = secret !== configuredSecret;
 
 /** اثرِ کوتاهِ کلیدِ امضا (برای تشخیصِ عوض شدنِ سرویس؛ خودِ کلید هرگز فاش نمی‌شود) */
 export const secretFingerprint = (): string =>
-  createHmac('sha256', secret).update('rahkar-secret-fingerprint').digest('hex').slice(0, 10);
+  createHmac('sha256', secret).update('hamyar-secret-fingerprint').digest('hex').slice(0, 10);
 
 export type TokenPayload = {
   sub: string; username: string; displayName: string; role: RoleId;

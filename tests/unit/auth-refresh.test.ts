@@ -17,7 +17,7 @@ let store: Store;
 
 beforeAll(async () => {
   // پایگاهِ داده‌ی موقت تا داده‌ی واقعی دست‌نخورده بماند
-  process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'rahkar-auth-'));
+  process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'hamyar-auth-'));
   store = await import('../../server/store.js');
 });
 

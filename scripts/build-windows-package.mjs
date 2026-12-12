@@ -1,13 +1,13 @@
 /**
  * ساختِ بسته‌ی آفلاینِ ویندوز: پوشه‌ای که بدون نصبِ چیزی (جز Node.js) اجرا می‌شود.
  * اجرا: npm run package:win
- * خروجی: dist-win/راهکار/
+ * خروجی: dist-win/همیار/
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(process.cwd());
-const target = join(root, 'dist-win', 'راهکار');
+const target = join(root, 'dist-win', 'همیار');
 
 if (!existsSync(join(root, 'dist', 'index.html'))) {
   console.error('خروجیِ ساخت یافت نشد؛ نخست «npm run build» را اجرا کنید.');
@@ -44,7 +44,7 @@ cpSync(join(root, 'docs', 'راهنما-نصب.md'), join(target, 'راهنما-
 
 // راهنمای کوتاه
 writeFileSync(join(target, 'بخوانید.txt'), [
-  'راهکار — سامانه جامع سازمانی و مالی',
+  'همیار — سامانه جامع سازمانی و مالی',
   '===========================================',
   '',
   'روش اجرا:',

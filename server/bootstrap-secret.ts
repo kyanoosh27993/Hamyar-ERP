@@ -109,7 +109,7 @@ if (configured.length >= minimumLength) {
   const secret = secretFromStore() ?? secretFromFile() ?? createAndPersistSecret();
   process.env.JWT_SECRET = secret;
   // به store.ts می‌گوید این کلید را در پایگاه هم نگه دارد تا با پشتیبان‌ها جابه‌جا شود
-  process.env.RAHKAR_GENERATED_SECRET = '1';
+  process.env.HAMYAR_GENERATED_SECRET = '1';
 }
 
 export {};

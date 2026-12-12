@@ -21,7 +21,7 @@ const check = (name, ok, detail = '') => {
 
 const port = 8097;
 const base = `http://localhost:${port}`;
-const dataDir = mkdtempSync(join(tmpdir(), 'rahkar-durability-'));
+const dataDir = mkdtempSync(join(tmpdir(), 'hamyar-durability-'));
 const repo = new URL('../../', import.meta.url).pathname;
 
 const health = async () => {

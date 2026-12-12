@@ -44,7 +44,7 @@ const fence = (path) => {
 
 let output = '';
 output += '════════════════════════════════════════════════════════════════════\n';
-output += '  همه‌ی کدِ «راهکار» در یک فایل\n';
+output += '  همه‌ی کدِ «همیار» در یک فایل\n';
 output += `  تاریخِ تولید: ${new Date().toLocaleString('fa-IR')}\n`;
 output += `  تعدادِ فایل‌ها: ${files.length}\n`;
 output += '  برای بازسازی این فایل:  npm run code:collect\n';

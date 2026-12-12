@@ -32,7 +32,7 @@ const notFoundPage = readFileSync(`${base}dist/404.html`, 'utf8');
 check('صفحه‌ی ۴۰۴ خودبسنده است (به داراییِ برنامه وابسته نیست)', !/\.\/assets\//.test(notFoundPage), (notFoundPage.match(/src="[^"]*"/) ?? ['—'])[0]);
 check('فونتِ وزیرمتن (همان فونتِ بقیه‌ی صفحه‌ها) درونِ صفحه‌ی ۴۰۴ جا گرفته است', (notFoundPage.match(/data:font\/woff2;base64,/g) ?? []).length >= 3 && notFoundPage.includes("font-family:'Vazirmatn'"), `${(notFoundPage.match(/data:font\/woff2;base64,/g) ?? []).length} وزن`);
 
-const dataDir = mkdtempSync(join(tmpdir(), 'rahkar-404-'));
+const dataDir = mkdtempSync(join(tmpdir(), 'hamyar-404-'));
 const child = spawn('node', ['--import', 'tsx', 'server/index.ts'], {
   cwd: base, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir }, stdio: 'ignore',
 });
@@ -78,7 +78,7 @@ try {
   const hidden = `${base}dist/404.html.off`;
   renameSync(stored, hidden);
   const altPort = port + 1;
-  const altData = mkdtempSync(join(tmpdir(), 'rahkar-shell-'));
+  const altData = mkdtempSync(join(tmpdir(), 'hamyar-shell-'));
   const alt = spawn('node', ['--import', 'tsx', 'server/index.ts'], {
     cwd: base, env: { ...process.env, PORT: String(altPort), HOST: '127.0.0.1', DATA_DIR: altData }, stdio: 'ignore',
   });

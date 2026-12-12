@@ -1,12 +1,12 @@
 /* =====================================================================
-   Service Workerِ راهکار
+   Service Workerِ همیار
    - صفحه‌ی اصلی (HTML) همیشه «ابتدا شبکه» است؛ بنابراین پس از هر انتشار،
      کاربر نسخه‌ی تازه را می‌بیند و نسخه‌ی کهنه‌ی کش‌شده دیگر تحویل داده نمی‌شود.
    - دارایی‌های برنامه (JS/CSS/فونت/آیکون) با راهبرد «کش و به‌روزرسانی در پس‌زمینه»
      نگه داشته می‌شوند تا برنامه بدون اینترنت هم باز شود.
    - درخواست‌های API هرگز کش نمی‌شوند (داده‌های مالی باید زنده باشند).
    ===================================================================== */
-const VERSION = 'rahkar-v4';
+const VERSION = 'hamyar-v4';
 const APP_CACHE = `${VERSION}-app`;
 const OFFLINE_URL = './index.html';
 
@@ -24,7 +24,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       // هر کشِ قدیمی (از نسخه‌های پیشین) پاک می‌شود
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('rahkar-') && key !== APP_CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('hamyar-') && key !== APP_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

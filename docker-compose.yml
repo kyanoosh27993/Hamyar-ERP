@@ -1,4 +1,4 @@
-# اجرای کاملِ «راهکار» با یک دستور: docker compose up -d
+# اجرای کاملِ «همیار» با یک دستور: docker compose up -d
 services:
   app:
     build: .

@@ -1583,7 +1583,7 @@ button:active { transform: translateY(1px); }
 /* =====================================================================
    پرداخت نهایی صفحه‌ی معرفی، راهنماهای ماژول و ناوبری
    ===================================================================== */
-/* نام راهکار روی سربرگ روشن است؛ دیگر با پس‌زمینه‌ی سفید یکی نمی‌شود. */
+/* نام همیار روی سربرگ روشن است؛ دیگر با پس‌زمینه‌ی سفید یکی نمی‌شود. */
 .landing-page .landing-nav .brand { color: #153c38; padding-bottom: 0; }
 .landing-page .landing-nav .brand strong { color: #153c38; font-weight: 800; letter-spacing: -.035em; }
 .landing-page .landing-nav .brand small { color: #5d7771; font-weight: 500; }

@@ -1,0 +1,76 @@
+name: Build & Release (Windows)
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+        shell: bash
+
+      - name: Build frontend (typecheck + vite)
+        run: npm run build
+        shell: bash
+
+      - name: Bundle server (esbuild)
+        run: npx esbuild server/index.ts --bundle --platform=node --format=cjs --outfile=build-server/server.cjs --external:pg-native --log-level=warning
+        shell: bash
+
+      - name: Build Windows executable (pkg)
+        run: npx pkg build-server/launcher.cjs --targets node24-win-x64 --output build-server/HamyarERP.exe
+        shell: bash
+
+      - name: Assemble portable package
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          $dir = "pkg-out/Hamyar-ERP-$tag"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item build-server/HamyarERP.exe "$dir/HamyarERP.exe"
+          Copy-Item -Recurse -Force dist "$dir/dist"
+          Copy-Item LICENSE "$dir/LICENSE"
+          @'
+          Hamyar-ERP - portable Windows build
+          ===================================
+          How to run:
+            1) Keep HamyarERP.exe and the dist folder side by side.
+            2) Double-click HamyarERP.exe; the app opens at http://localhost:8080
+               and the browser starts automatically.
+            3) SmartScreen warning on first run: More info -> Run anyway.
+            4) Default login: admin / admin123 - change it right after the first sign-in.
+            5) Data lives in the .data folder next to the app; use
+               "Organization & company structure -> Backup & restore" for backups.
+          Builder: kianooshQavidel - github.com/kyanoosh27993
+          License: MIT
+          '@ | Set-Content -Path "$dir/README.txt" -Encoding UTF8
+          Compress-Archive -Path "$dir" -DestinationPath "pkg-out/Hamyar-ERP-$tag-win64.zip"
+
+      - name: Upload artifact (branch builds)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hamyar-ERP-Windows-Package
+          path: pkg-out/*.zip
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (tag builds)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: pkg-out/*.zip

@@ -223,10 +223,10 @@ const requestedOrganization = (request: IncomingMessage): string => {
  * سه ثانیه بعد از داشبورد بیرون می‌افتاد. برای این‌که اتصال به زیرساخت وابسته نباشد:
  *   ۱) Authorization: Bearer …           (استاندارد)
  *   ۲) X-Auth-Token: …                     (هدرِ اختصاصی؛ پروکسی‌ها به آن دست نمی‌زنند)
- *   ۳) کوکیِ rahkar_token (SameSite=Strict) (مسیرِ پشتیبان برای همان مبدأ)
+ *   ۳) کوکیِ hamyar_token (SameSite=Strict) (مسیرِ پشتیبان برای همان مبدأ)
  */
 /** نامِ کوکیِ نشست و عمرِ توکن‌ها (نشست ۳۰ روزه؛ توکنِ دسترسی بی‌صدا تازه می‌شود) */
-const SESSION_COOKIE = 'rahkar_token';
+const SESSION_COOKIE = 'hamyar_token';
 const ACCESS_TTL_SECONDS = 24 * 60 * 60;
 const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;
 function cookieValue(request: IncomingMessage, name: string): string | null {

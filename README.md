@@ -1,8 +1,8 @@
 <div dir="rtl" align="center">
 
-<img src="public/icons/icon.svg" alt="لوگوی راهکار" width="110" />
+<img src="public/icons/icon.svg" alt="لوگوی همیار" width="110" />
 
-# راهکار | Rahkar ERP
+# همیار | Hamyar ERP
 
 ### سامانه‌ی یکپارچه‌ی برنامه‌ریزی منابع سازمان (ERP) — فارسی، راست‌چین، رایگان
 
@@ -10,7 +10,7 @@
 ساخته‌شده با دید **مهندسی صنایع** تا هم دانشجویان مهندسی صنایع درس‌های دانشگاه را **عملی** ببینند
 و هم **کسب‌وکارهای کوچک** بدون هزینه‌ی لایسنس، کار مالی و عملیاتی خودشان را مدیریت کنند.
 
-[![نسخه‌ی نمایشی](https://img.shields.io/badge/🌐_نمایش_آنلاین-rahkar--erp.netlify.app-0f5f6c?style=for-the-badge)](https://rahkar-erp.netlify.app)
+[![نسخه‌ی نمایشی](https://img.shields.io/badge/🌐_نمایش_آنلاین-hamyar--erp.netlify.app-0f5f6c?style=for-the-badge)](https://hamyar-erp.netlify.app)
 [![Node.js](https://img.shields.io/badge/Node.js-≥%2020.19-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white)](#-معماری-فنی)
 [![Vite](https://img.shields.io/badge/Vite-7-646cff?style=flat-square&logo=vite&logoColor=white)](#-معماری-فنی)
@@ -22,7 +22,7 @@
 
 **بدون سرور ابری اجباری · بدون اشتراک · بدون محدودیت کاربر · داده‌ها روی سیستم خودتان**
 
-[🌐 نسخه‌ی نمایشی](https://rahkar-erp.netlify.app) • [🚀 شروع سریع](#-شروع-سریع) • [🧩 ماژول‌ها](#-ماژولها) • [🎓 نقشه‌ی درس‌ها](#-نقشهی-درسهای-مهندسی-صنایع-و-ماژولها) • [🏗 معماری](#-معماری-فنی) • [📚 مستندات](#-مستندات)
+[🌐 نسخه‌ی نمایشی](https://hamyar-erp.netlify.app) • [🚀 شروع سریع](#-شروع-سریع) • [🧩 ماژول‌ها](#-ماژولها) • [🎓 نقشه‌ی درس‌ها](#-نقشهی-درسهای-مهندسی-صنایع-و-ماژولها) • [🏗 معماری](#-معماری-فنی) • [📚 مستندات](#-مستندات)
 
 </div>
 
@@ -59,7 +59,7 @@
 
 ## 🎯 این پروژه چیست و برای چه کسی ساخته شده؟
 
-«راهکار» یک **ERP فارسی و راست‌چین** است که جریان‌های اصلی یک سازمان را در یک پایگاه داده‌ی واحد به هم وصل می‌کند:
+«همیار» یک **ERP فارسی و راست‌چین** است که جریان‌های اصلی یک سازمان را در یک پایگاه داده‌ی واحد به هم وصل می‌کند:
 **فروش ← خرید ← انبار ← تولید ← خزانه ← حسابداری ← حقوق و دستمزد ← گزارش‌گیری.**
 
 هر رویداد عملیاتی (یک فاکتور فروش، یک رسید انبار، یک فیش حقوقی، یک سفارش تولید) به‌صورت **خودکار به سند حسابداری متوازن** تبدیل می‌شود؛
@@ -115,7 +115,7 @@
 
 ## 🌐 نسخه‌ی نمایشی (بدون نصب)
 
-👉 **https://rahkar-erp.netlify.app**
+👉 **https://hamyar-erp.netlify.app**
 
 این نسخه از همان کدِ همین مخزن ساخته شده (`npm run build:demo`) و **کاملاً بدون سرور** است:
 
@@ -145,8 +145,8 @@
 
 ```bash
 # ۱) کد را بگیرید
-git clone https://github.com/kianooshQavidel/RahkarERP.git
-cd RahkarERP
+git clone https://github.com/kianooshQavidel/Hamyar-ERP.git
+cd Hamyar-ERP
 
 # ۲) وابستگی‌ها را نصب کنید
 npm install
@@ -926,7 +926,7 @@ docker compose down
 
 ```bash
 npm run build
-npm run package:win          # خروجی: dist-win/راهکار/
+npm run package:win          # خروجی: dist-win/همیار/
 ```
 
 </div>
@@ -966,7 +966,7 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/avrinsegal npm run migr
 
 ### نسخه‌ی نمایشی روی Netlify
 
-نشانی فعلی: **https://rahkar-erp.netlify.app** — ساخته‌شده از همین مخزن:
+نشانی فعلی: **https://hamyar-erp.netlify.app** — ساخته‌شده از همین مخزن:
 
 | تنظیم Netlify | مقدار |
 | --- | --- |
@@ -1067,7 +1067,7 @@ npm run test:e2e           # در ترمینال دیگر
 <div dir="ltr">
 
 ```
-RahkarERP/
+Hamyar-ERP/
 ├── index.html                  # پوسته‌ی HTML برنامه (فارسی، راست‌چین، متاتگ‌های PWA)
 ├── package.json                # اسکریپت‌ها و وابستگی‌ها (Node ≥ 20.19)
 ├── vite.config.ts              # پیکربندی ساخت و پروکسی /api در حالت توسعه
@@ -1124,7 +1124,7 @@ RahkarERP/
 | `npm run serve` | اجرای سرور بدون ساخت دوباره |
 | `npm run build:demo` | ساخت نسخه‌ی نمایشیِ بدون سرور (انتشار روی Netlify/هر هاست استاتیک) |
 | `npm run build:demo:local` | همان بالا در پوشه‌ی `dist-demo` برای تست محلی |
-| `npm run package:win` | ساخت بسته‌ی قابل‌حمل ویندوز در `dist-win/راهکار/` |
+| `npm run package:win` | ساخت بسته‌ی قابل‌حمل ویندوز در `dist-win/همیار/` |
 | `npm run migrate` | اجرای مهاجرت‌های پایگاه داده (بدون `DATABASE_URL` روی شبیه‌ساز درون‌حافظه) |
 | `npm run code:collect` | گردآوری همه‌ی کد در `کد-کامل/همه-کد.txt` |
 | `npm run typecheck` / `test:unit` / `test:e2e` / `test` | بررسی‌های کیفیت |
@@ -1291,9 +1291,9 @@ RahkarERP/
 
 <div dir="rtl" align="center">
 
-**راهکار — دفترِ مالی و عملیاتی کسب‌وکار شما، بدون هزینه**
+**همیار — دفترِ مالی و عملیاتی کسب‌وکار شما، بدون هزینه**
 
-🌐 [نسخه‌ی نمایشی](https://rahkar-erp.netlify.app) · 📚 [`docs/`](docs/) · 🧩 ۱۶ ماژول · 💚 کاملاً رایگان
+🌐 [نسخه‌ی نمایشی](https://hamyar-erp.netlify.app) · 📚 [`docs/`](docs/) · 🧩 ۱۶ ماژول · 💚 کاملاً رایگان
 
 اگر این پروژه برای کسب‌وکار یا درس شما مفید بود، یک ⭐ به مخزن بدهید.
 

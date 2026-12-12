@@ -1050,14 +1050,14 @@ function render(): void {
     if (fallback && (session?.permissions?.length ?? 0) > 0) activeModule = fallback.id;
   }
   const current = currentModule();
-  document.title = `${current.label} | راهکار`;
+  document.title = `${current.label} | همیار`;
   // پیش از بازسازی، جایگاهِ فیلدِ فعال را به خاطر می‌سپاریم تا تمرکزِ کاربر از بین نرود
   const focused = document.activeElement as HTMLElement | null;
   const focusSelector = focused && ['INPUT', 'TEXTAREA', 'SELECT'].includes(focused.tagName)
     ? `${focused.tagName.toLowerCase()}${focused.id ? `#${focused.id}` : ''}${(focused as HTMLInputElement).name ? `[name="${(focused as HTMLInputElement).name}"]` : ''}`
     : '';
   const caret = focusSelector ? (focused as HTMLInputElement).selectionStart : null;
-  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">ر</span><div><strong>راهکار</strong><small>مرکز عملیات سازمان</small></div></div><button type="button" class="workspace" id="org-switcher" aria-label="تغییر شرکت"><span class="workspace-dot"></span><div><small>شرکت انتخاب\u200cشده</small><strong id="org-switcher-name">${escapeHtml(activeOrganizationName())}</strong></div><span class="chevron">⌄</span></button><nav class="module-nav" aria-label="ماژول‌ها">${visibleModules().map((item) => `<button class="module-link ${item.id === activeModule ? 'active' : ''}" data-module="${item.id}"><span class="module-icon">${item.icon}</span><span>${item.label}</span></button>`).join('')}</nav><div class="sidebar-bottom"><button class="module-link"><span class="module-icon">?</span><span>مرکز راهنما</span></button><div class="user-card"><div class="avatar">${escapeHtml((session?.name ?? 'کاربر').trim().charAt(0) || 'ک')}</div><div><strong>${escapeHtml(session?.name ?? 'کاربر')}</strong><small>${escapeHtml(session?.role ?? 'بدون نقش')}</small></div><button class="logout-button" id="logout" type="button">خروج</button></div></div></aside><main class="main-content"><header class="topbar"><button class="menu-toggle" id="menu-toggle" type="button" aria-label="نمایش منو">☰</button><div class="breadcrumbs"><span>فضای کاری</span><b>/</b><strong>${current.label}</strong></div><div class="top-actions"><label class="search"><span>⌕</span><input id="search-input" value="${escapeHtml(query)}" placeholder="جست‌وجو در همه‌چیز" /></label><span class="api-chip" id="api-chip" role="status" aria-live="polite"></span><button class="icon-button" id="notifications-button" aria-label="اعلان‌ها">♧<i></i></button><div class="top-datetime"><span id="top-time">--:--</span><span id="top-date">--</span></div></div></header><section class="page-heading"><div><p class="eyebrow">${current.note}</p><h1>${current.label}</h1><p class="muted">داده‌های عملیاتی امروز، یک‌جا و قابل اقدام.</p></div><button class="primary-button" id="new-entry"><span>＋</span> ثبت رویداد جدید</button></section>${activeModule === 'overview' ? overviewMarkup() : safeModuleMarkup(current)}${activeModule === 'overview' ? insightsMarkup() : ''}</main><div class="sidebar-backdrop" id="sidebar-backdrop"></div></div>`;
+  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">ه</span><div><strong>همیار</strong><small>مرکز عملیات سازمان</small></div></div><button type="button" class="workspace" id="org-switcher" aria-label="تغییر شرکت"><span class="workspace-dot"></span><div><small>شرکت انتخاب\u200cشده</small><strong id="org-switcher-name">${escapeHtml(activeOrganizationName())}</strong></div><span class="chevron">⌄</span></button><nav class="module-nav" aria-label="ماژول‌ها">${visibleModules().map((item) => `<button class="module-link ${item.id === activeModule ? 'active' : ''}" data-module="${item.id}"><span class="module-icon">${item.icon}</span><span>${item.label}</span></button>`).join('')}</nav><div class="sidebar-bottom"><button class="module-link"><span class="module-icon">?</span><span>مرکز راهنما</span></button><div class="user-card"><div class="avatar">${escapeHtml((session?.name ?? 'کاربر').trim().charAt(0) || 'ک')}</div><div><strong>${escapeHtml(session?.name ?? 'کاربر')}</strong><small>${escapeHtml(session?.role ?? 'بدون نقش')}</small></div><button class="logout-button" id="logout" type="button">خروج</button></div></div></aside><main class="main-content"><header class="topbar"><button class="menu-toggle" id="menu-toggle" type="button" aria-label="نمایش منو">☰</button><div class="breadcrumbs"><span>فضای کاری</span><b>/</b><strong>${current.label}</strong></div><div class="top-actions"><label class="search"><span>⌕</span><input id="search-input" value="${escapeHtml(query)}" placeholder="جست‌وجو در همه‌چیز" /></label><span class="api-chip" id="api-chip" role="status" aria-live="polite"></span><button class="icon-button" id="notifications-button" aria-label="اعلان‌ها">♧<i></i></button><div class="top-datetime"><span id="top-time">--:--</span><span id="top-date">--</span></div></div></header><section class="page-heading"><div><p class="eyebrow">${current.note}</p><h1>${current.label}</h1><p class="muted">داده‌های عملیاتی امروز، یک‌جا و قابل اقدام.</p></div><button class="primary-button" id="new-entry"><span>＋</span> ثبت رویداد جدید</button></section>${activeModule === 'overview' ? overviewMarkup() : safeModuleMarkup(current)}${activeModule === 'overview' ? insightsMarkup() : ''}</main><div class="sidebar-backdrop" id="sidebar-backdrop"></div></div>`;
   updateDashboardClock();
   // نشانگرِ وضعیت بلافاصله آخرین وضعیتِ واقعی را نشان می‌دهد (بدون درخواستِ شبکه‌ای)
   updateApiChip();
@@ -1413,7 +1413,7 @@ const moduleGuides: Record<string, ModuleGuide> = {
   identity: { summary: 'مشخص می‌کند چه کسی به کدام بخش‌ها دسترسی دارد.', what: 'این بخش برای ساختن حساب کاربری همکاران و تعیین سطح دسترسی آن‌هاست.', value: 'هر شخص فقط اطلاعات و دکمه‌هایی را می‌بیند که برای انجام کارش لازم دارد؛ بنابراین کارها امن‌تر و مرتب‌تر می‌مانند.', example: 'مثلاً انباردار موجودی را می‌بیند، اما امکان تغییر اطلاعات حقوق را ندارد.', outcome: 'تیم با دسترسی روشن و قابل پیگیری کار می‌کند.', flow: ['ساخت حساب همکار', 'انتخاب نقش و دسترسی', 'ورود امن کاربر', 'ثبت فعالیت‌ها'] },
   organization: { summary: 'شناسنامه شرکت، شعبه‌ها و زمان‌بندی مالی را یک‌جا نگه می‌دارد.', what: 'در این بخش مشخص می‌کنید سازمان شما چه شرکت‌ها، شعبه‌ها، پروژه‌ها و دوره‌های مالی دارد.', value: 'همه بخش‌های برنامه از همین اطلاعات مشترک استفاده می‌کنند تا هر گزارش متعلق به شرکت و زمان درست باشد.', example: 'می‌توانید شعبه تهران و شیراز را جدا ببینید، اما در گزارش کل گروه کنار هم داشته باشید.', outcome: 'ساختار سازمان همیشه شفاف و آماده گزارش‌گیری است.', flow: ['تعریف شرکت و شعبه', 'مشخص کردن سال مالی', 'ساخت مراکز هزینه', 'استفاده مشترک همه ماژول‌ها'] },
   workflow: { summary: 'کارها را به ترتیب درست به نفر بعدی می‌رساند.', what: 'گردش کار مسیر انجام یک درخواست را مشخص می‌کند؛ از ثبت درخواست تا تأیید و پایان آن.', value: 'هیچ درخواست مهمی بین پیام‌ها و تماس‌ها گم نمی‌شود و هر نفر می‌داند چه زمانی باید اقدام کند.', example: 'درخواست خرید ابتدا توسط مسئول واحد ثبت می‌شود، سپس مدیر تأیید می‌کند و برای خرید ارسال می‌شود.', outcome: 'مسئول هر گام و وضعیت هر کار همیشه معلوم است.', flow: ['ثبت درخواست', 'ارسال برای مسئول', 'تأیید یا اصلاح', 'ثبت نتیجه و اطلاع‌رسانی'] },
-  integration: { summary: 'اطلاعات راهکار را با سامانه‌های دیگر هماهنگ می‌کند.', what: 'این بخش مسیر ارتباط راهکار با بانک، سامانه مالیاتی یا نرم‌افزارهای دیگر سازمان است.', value: 'به‌جای ورود دوباره اطلاعات، داده‌ها یک‌بار ثبت می‌شوند و بین سامانه‌های مجاز جابه‌جا می‌شوند.', example: 'وضعیت یک پرداخت بانکی می‌تواند مستقیم در خزانه‌داری دیده شود.', outcome: 'اطلاعات یکپارچه‌تر و خطاهای ورود دستی کمتر می‌شود.', flow: ['انتخاب سامانه مقصد', 'تنظیم ارتباط امن', 'ارسال یا دریافت اطلاعات', 'بررسی وضعیت و خطاها'] },
+  integration: { summary: 'اطلاعات همیار را با سامانه‌های دیگر هماهنگ می‌کند.', what: 'این بخش مسیر ارتباط همیار با بانک، سامانه مالیاتی یا نرم‌افزارهای دیگر سازمان است.', value: 'به‌جای ورود دوباره اطلاعات، داده‌ها یک‌بار ثبت می‌شوند و بین سامانه‌های مجاز جابه‌جا می‌شوند.', example: 'وضعیت یک پرداخت بانکی می‌تواند مستقیم در خزانه‌داری دیده شود.', outcome: 'اطلاعات یکپارچه‌تر و خطاهای ورود دستی کمتر می‌شود.', flow: ['انتخاب سامانه مقصد', 'تنظیم ارتباط امن', 'ارسال یا دریافت اطلاعات', 'بررسی وضعیت و خطاها'] },
   accounting: { summary: 'رویدادهای مالی را به گزارش‌های قابل اعتماد تبدیل می‌کند.', what: 'مالی و حسابداری محل ثبت و مرتب‌سازی همه اتفاق‌های مالی سازمان است؛ مثل فروش، خرید و هزینه‌ها.', value: 'مدیر و حسابدار در هر زمان می‌توانند تصویر روشنی از درآمد، هزینه، بدهی و مانده حساب‌ها داشته باشند.', example: 'وقتی فاکتور فروش ثبت می‌شود، اثر مالی آن در حساب‌ها قابل پیگیری خواهد بود.', outcome: 'گزارش‌های مالی منظم برای تصمیم‌گیری و پایان سال آماده است.', flow: ['ثبت رویداد مالی', 'ساخت یا ثبت سند', 'کنترل بدهکار و بستانکار', 'گزارش‌گیری و بستن دوره'] },
   treasury: { summary: 'ورود و خروج پول، بانک و چک‌ها را کنترل می‌کند.', what: 'خزانه‌داری برای دیدن پول موجود، پرداخت‌ها، دریافت‌ها و تعهدات نزدیک سازمان است.', value: 'پیش از پرداخت یا برنامه‌ریزی خرید، می‌دانید چه مقدار پول در دسترس است و چه مبلغی در راه است.', example: 'می‌توانید ببینید کدام چک‌ها سررسید دارند و چه دریافت‌هایی هنوز انجام نشده‌اند.', outcome: 'تصمیم‌های نقدی با دید روشن‌تر گرفته می‌شوند.', flow: ['ثبت دریافت یا پرداخت', 'انتخاب بانک یا صندوق', 'پیگیری چک و سررسید', 'نمایش مانده و پیش‌بینی'] },
   sales: { summary: 'فروش را از درخواست مشتری تا دریافت وجه دنبال می‌کند.', what: 'این بخش مراحل فروش کالا یا خدمت به مشتری را در یک مسیر ساده نگه می‌دارد.', value: 'تیم فروش می‌داند هر مشتری در چه مرحله‌ای است و چه سفارش یا فاکتوری نیاز به پیگیری دارد.', example: 'برای یک مشتری ابتدا پیش‌فاکتور، سپس سفارش، ارسال کالا و در پایان فاکتور ثبت می‌شود.', outcome: 'فرصت فروش کمتر فراموش می‌شود و وصول مطالبات منظم‌تر است.', flow: ['ثبت درخواست مشتری', 'ساخت پیش‌فاکتور یا سفارش', 'ارسال کالا یا خدمت', 'صدور فاکتور و پیگیری دریافت'] },
@@ -1454,13 +1454,13 @@ function renderModuleGuide(moduleId: string): void {
   const module = moduleData.find((item) => item.id === moduleId);
   const guide = moduleGuides[moduleId];
   if (!app || !module || !guide) { renderLanding(); return; }
-  document.title = `${module.label} | راهکار`;
+  document.title = `${module.label} | همیار`;
   preferLoginScreen = false;
   closeAllModals();
   const related = moduleData.filter((item) => item.id !== moduleId).slice(0, 4);
   app.innerHTML = `<main class="module-guide-page">
     <header class="guide-nav">
-      <button class="guide-brand" id="guide-home" type="button" aria-label="بازگشت به صفحه اصلی"><span class="brand-mark">ر</span><span>راهکار</span></button>
+      <button class="guide-brand" id="guide-home" type="button" aria-label="بازگشت به صفحه اصلی"><span class="brand-mark">ه</span><span>همیار</span></button>
       <div class="guide-nav-actions"><button class="guide-back" id="guide-back" type="button">← همه ماژول‌ها</button><a class="primary-button small guide-login-link" id="guide-login" href="${loginRouteHref()}">ورود به سامانه</a></div>
     </header>
     <section class="guide-hero">
@@ -1474,7 +1474,7 @@ function renderModuleGuide(moduleId: string): void {
     </section>
     <section class="guide-more-section"><div><p class="eyebrow">ادامه آشنایی</p><h2>ماژول‌های دیگر را هم ببینید</h2></div><div class="guide-more-grid">${related.map((item) => `<button type="button" class="guide-more-card" data-module-guide="${item.id}"><span>${item.icon}</span><strong>${item.label}</strong><b>←</b></button>`).join('')}</div></section>
     <section class="guide-cta"><div><span>آماده‌اید در عمل ببینید؟</span><h2>همه بخش‌ها در یک محیط هماهنگ کنار هم کار می‌کنند.</h2></div><a class="secondary-button" id="guide-start" href="${loginRouteHref()}">شروع رایگان <span>←</span></a></section>
-    <footer class="guide-footer"><span>راهکار · سیستم یکپارچه برنامه‌ریزی سازمان</span><button type="button" id="guide-footer-home">بازگشت به صفحه اصلی</button></footer>
+    <footer class="guide-footer"><span>همیار · سیستم یکپارچه برنامه‌ریزی سازمان</span><button type="button" id="guide-footer-home">بازگشت به صفحه اصلی</button></footer>
   </main>`;
   window.scrollTo({ top: 0, behavior: 'auto' });
   document.querySelector<HTMLButtonElement>('#guide-home')?.addEventListener('click', returnToLanding);
@@ -1488,7 +1488,7 @@ function renderModuleGuide(moduleId: string): void {
 /* ============================================================
    مسیرهای برنامه و صفحه‌ی «پیدا نشد» (۴۰۴)
    ------------------------------------------------------------
-   راهکار یک سامانه‌ی تک‌صفحه‌ای است؛ بنابراین اگر کاربر نشانی‌ای را باز کند
+   همیار یک سامانه‌ی تک‌صفحه‌ای است؛ بنابراین اگر کاربر نشانی‌ای را باز کند
    که در برنامه وجود ندارد (مسیرِ ناشناس یا هشِ نامعتبر)، نشان‌دادنِ صفحه‌ی خانه
    گمراه‌کننده است. این بخش مسیرِ جاری را می‌سنجد و در صورتِ نبودنِ صفحه،
    صفحه‌ی ۴۰۴ با دکمه‌ی «بازگشت به صفحه‌ی قبل» را نمایش می‌دهد.
@@ -1627,21 +1627,21 @@ function renderNotFound(): void {
   if (!app) return;
   preferLoginScreen = false;
   closeAllModals();
-  document.title = 'صفحه پیدا نشد (۴۰۴) | راهکار';
+  document.title = 'صفحه پیدا نشد (۴۰۴) | همیار';
   const address = currentAddress();
   const shown = address.length > 90 ? `${address.slice(0, 90)}…` : address;
   app.innerHTML = `<main class="not-found-page">
     <div class="not-found-aurora" aria-hidden="true"><span></span><span></span><span></span></div>
 
     <header class="not-found-nav">
-      <button type="button" class="guide-brand" id="not-found-brand"><span class="brand-mark">ر</span><span>راهکار</span></button>
+      <button type="button" class="guide-brand" id="not-found-brand"><span class="brand-mark">ه</span><span>همیار</span></button>
       <span class="not-found-chip"><i>۴۰۴</i> صفحه پیدا نشد</span>
     </header>
 
     <section class="not-found-body">
       <div class="not-found-copy">
         <p class="eyebrow">خطای ۴۰۴ · نشانیِ ناشناس</p>
-        <h1>این صفحه در راهکار وجود ندارد</h1>
+        <h1>این صفحه در همیار وجود ندارد</h1>
         <p class="not-found-lead">نشانی‌ای که باز کردید پاک شده، جابه‌جا شده یا هیچ‌وقت وجود نداشته است. داده‌های شما سرِ جای خودشان محفوظ‌اند؛ با یک کلیک به همان‌جایی که بودید برمی‌گردید.</p>
         <div class="not-found-actions">
           <button type="button" class="primary-button not-found-back" id="not-found-back">بازگشت به صفحه‌ی قبل <b class="not-found-arrow" aria-hidden="true">→</b></button>
@@ -1654,7 +1654,7 @@ function renderNotFound(): void {
     </section>
 
     <footer class="not-found-footer">
-      <span>راهکار · سیستم یکپارچه برنامه‌ریزی سازمان</span>
+      <span>همیار · سیستم یکپارچه برنامه‌ریزی سازمان</span>
       <span>اگر این صفحه باید وجود داشته باشد، به مدیر سیستم اطلاع دهید.</span>
     </footer>
   </main>`;
@@ -1714,7 +1714,7 @@ function cashBalanceChartMarkup(): string {
 function renderLanding(): void {
   const app = document.querySelector<HTMLDivElement>('#app');
   if (!app) return;
-  document.title = 'راهکار | سیستم یکپارچه برنامه‌ریزی سازمان';
+  document.title = 'همیار | سیستم یکپارچه برنامه‌ریزی سازمان';
   preferLoginScreen = false;
   closeAllModals();
   const plans = [
@@ -1730,8 +1730,8 @@ function renderLanding(): void {
 
     <header class="landing-nav">
       <div class="brand">
-        <span class="brand-mark">ر</span>
-        <div><strong>راهکار</strong><small>مرکز عملیات سازمان</small></div>
+        <span class="brand-mark">ه</span>
+        <div><strong>همیار</strong><small>مرکز عملیات سازمان</small></div>
       </div>
       <nav class="nav-center" aria-label="بخش‌های صفحه اصلی">
         <button class="nav-link" data-scroll="features" type="button">ویژگی‌ها</button>
@@ -1750,7 +1750,7 @@ function renderLanding(): void {
         <div class="hero-copy">
           <span class="hero-badge">نسخه ۲۰۲۶ · ERP ابری و یکپارچه</span>
           <h1>تمام عملیات سازمان، از مالی تا تولید، <span class="gradient-text">در یک پلتفرم</span>.</h1>
-          <p class="lead">راهکار تمام جریان‌های سازمان را به هم وصل می‌کند: فروش، خرید، انبار، خزانه، حسابداری، منابع انسانی و گزارش‌گیری — با داشبوردی زنده که لحظه‌به‌لحظه از داده‌های واقعی به‌روزرسانی می‌شود.</p>
+          <p class="lead">همیار تمام جریان‌های سازمان را به هم وصل می‌کند: فروش، خرید، انبار، خزانه، حسابداری، منابع انسانی و گزارش‌گیری — با داشبوردی زنده که لحظه‌به‌لحظه از داده‌های واقعی به‌روزرسانی می‌شود.</p>
           <div class="cta-row">
             <button class="primary-button" id="hero-start" type="button">شروع رایگان ۱۴ روزه</button>
             <button class="secondary-button" data-scroll="modules" type="button">مشاهده ماژول‌ها</button>
@@ -1763,7 +1763,7 @@ function renderLanding(): void {
           </ul>
         </div>
 
-        <div class="hero-visual" aria-label="نمونه داشبورد راهکار">
+        <div class="hero-visual" aria-label="نمونه داشبورد همیار">
           <div class="visual-card main">
             <div class="mini-header"><span>درآمد روزانه</span><strong>+۱۸.۴٪</strong></div>
             <div class="chart-bars">${'<span></span>'.repeat(12)}</div>
@@ -1850,8 +1850,8 @@ function renderLanding(): void {
       <div class="install-strip reveal">
         <div>
           <p class="eyebrow">نسخهٔ قابل نصب</p>
-          <h2>راهکار روی موبایل و دسکتاپ شما هم آماده است</h2>
-          <p>با گزینهٔ نصبِ خودِ مرورگر، راهکار را مثل یک برنامهٔ مستقل باز کنید؛ صفحه‌ها و فونت‌ها برای ادامهٔ کار در زمان قطع اینترنت هم آماده می‌مانند.</p>
+          <h2>همیار روی موبایل و دسکتاپ شما هم آماده است</h2>
+          <p>با گزینهٔ نصبِ خودِ مرورگر، همیار را مثل یک برنامهٔ مستقل باز کنید؛ صفحه‌ها و فونت‌ها برای ادامهٔ کار در زمان قطع اینترنت هم آماده می‌مانند.</p>
         </div>
         <span class="install-native-note">⌘ گزینهٔ نصب در منوی مرورگر</span>
       </div>
@@ -1911,7 +1911,7 @@ function renderLanding(): void {
           <ul class="contact-details">
             <li><span>📍</span><div><strong>دفتر مرکزی</strong><small>تهران، خیابان ولیعصر، برج سازمان، طبقه ۱۴</small></div></li>
             <li><span>☎</span><div><strong>تماس مستقیم</strong><small>۰۲۱-۸۸۰۰۰۰۰۰ · داخلی ۲۱۴</small></div></li>
-            <li><span>✉</span><div><strong>ایمیل فروش</strong><small>sales@rahkar-erp.ir</small></div></li>
+            <li><span>✉</span><div><strong>ایمیل فروش</strong><small>sales@hamyar-erp.ir</small></div></li>
             <li><span>🕘</span><div><strong>ساعات پاسخگویی</strong><small>شنبه تا چهارشنبه ۹ تا ۱۸ · پنجشنبه ۹ تا ۱۳</small></div></li>
           </ul>
         </div>
@@ -1928,15 +1928,15 @@ function renderLanding(): void {
 
     <footer class="landing-footer">
       <div class="footer-brand">
-        <span class="brand-mark">ر</span>
-        <div><strong>راهکار</strong><small>سیستم یکپارچه برنامه‌ریزی سازمان</small></div>
+        <span class="brand-mark">ه</span>
+        <div><strong>همیار</strong><small>سیستم یکپارچه برنامه‌ریزی سازمان</small></div>
       </div>
       <div class="footer-links">
         <div><h4>محصول</h4><button class="footer-link" data-scroll="features" type="button">ویژگی‌ها</button><button class="footer-link" data-scroll="modules" type="button">ماژول‌ها</button><button class="footer-link" data-scroll="pricing" type="button">قیمت‌ها</button></div>
         <div><h4>شرکت</h4><button class="footer-link" data-scroll="contact" type="button">تماس با ما</button><button class="footer-link" data-scroll="contact" type="button">درخواست دمو</button><button class="footer-link" id="footer-login" type="button">ورود به پنل</button></div>
-        <div><h4>پشتیبانی</h4><span>۰۲۱-۸۸۰۰۰۰۰۰</span><span>sales@rahkar-erp.ir</span><span>دانشنامه و راهنما</span></div>
+        <div><h4>پشتیبانی</h4><span>۰۲۱-۸۸۰۰۰۰۰۰</span><span>sales@hamyar-erp.ir</span><span>دانشنامه و راهنما</span></div>
       </div>
-      <p class="footer-copy">© ۱۴۰۵–۲۰۲۶ راهکار · تمام حقوق محفوظ است.</p>
+      <p class="footer-copy">© ۱۴۰۵–۲۰۲۶ همیار · تمام حقوق محفوظ است.</p>
     </footer>
     <div class="toast" id="toast" role="status"></div>
   </main>`;
@@ -1961,7 +1961,7 @@ function renderLanding(): void {
 function renderLogin(): void {
   const app = document.querySelector<HTMLDivElement>('#app');
   if (!app) return;
-  document.title = 'ورود به سامانه | راهکار';
+  document.title = 'ورود به سامانه | همیار';
   closeAllModals();
   const quickAccounts = [
     { username: 'admin', password: 'admin123', title: 'مدیر سیستم', note: 'دسترسی کامل' },
@@ -1973,8 +1973,8 @@ function renderLogin(): void {
     <section class="login-left">
       <div class="login-left-content">
         <div class="login-left-header">
-          <span class="brand-mark-large" aria-hidden="true"><b>ر</b></span>
-          <div><h1>راهکار</h1><small>سیستم یکپارچه عملیات سازمان</small></div>
+          <span class="brand-mark-large" aria-hidden="true"><b>ه</b></span>
+          <div><h1>همیار</h1><small>سیستم یکپارچه عملیات سازمان</small></div>
         </div>
         <p class="login-lead">مالی، فروش، انبار، تولید و منابع انسانی در یک پلتفرم امن و یکپارچه.</p>
         <div class="login-value-props">
@@ -1996,7 +1996,7 @@ function renderLogin(): void {
     <section class="login-right">
       <div class="login-card">
         <div class="login-card-head">
-          <span class="brand-mark login-brand-mark" aria-hidden="true"><b>ر</b></span>
+          <span class="brand-mark login-brand-mark" aria-hidden="true"><b>ه</b></span>
           <h2>ورود به سیستم</h2>
           <p>نام کاربری و رمز عبور خود را وارد کنید</p>
         </div>
@@ -2224,7 +2224,7 @@ function applyServerSession(user: Session, token: string, refreshToken: string):
  * «سرقتِ توکن» شناسایی می‌شد و نشستِ هر دو تب می‌پرید. حالا تب‌ها نشستِ تازه را
  * با هم به اشتراک می‌گذارند و هیچ کدام از کار نمی‌افتند.
  */
-const sessionChannel: BroadcastChannel | null = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('rahkar-session') : null;
+const sessionChannel: BroadcastChannel | null = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hamyar-session') : null;
 sessionChannel?.addEventListener('message', (event: MessageEvent) => {
   const data = event.data as { type?: string; token?: string; refreshToken?: string } | null;
   if (data?.type === 'session' && data.token && data.refreshToken) {
@@ -6466,7 +6466,7 @@ function printDocument(document_: PrintDocument): void {
         <div><span>امضا و مهر</span></div>
         <div><span>تحویل‌گیرنده</span></div>
       </footer>
-      <p class="print-stamp">چاپ‌شده در «راهکار» — ${escapeHtml(new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date()))}</p>
+      <p class="print-stamp">چاپ‌شده در «همیار» — ${escapeHtml(new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date()))}</p>
     </div>`;
 
   window.document.body.classList.add('printing-sheet');

@@ -16,7 +16,7 @@ set -uo pipefail
 
 BRANCH="${BRANCH:-arena/01a09028-erpv2}"
 BASE="${BASE:-main}"
-TITLE="به‌روزرسانی راهکار: مستندات، ماژول‌ها و نسخه‌ی نمایشی روی Netlify"
+TITLE="به‌روزرسانی همیار: مستندات، ماژول‌ها و نسخه‌ی نمایشی روی Netlify"
 
 cd "$(dirname "$0")/.." || exit 1
 
