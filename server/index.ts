@@ -2,7 +2,8 @@
  *  (در غیر این صورت با هر راه‌اندازیِ سرور همه‌ی نشست‌ها باطل می‌شدند) */
 import './bootstrap-secret.js';
 import { randomUUID } from 'node:crypto';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+
 import { buildTaxInvoicePayload, sendInvoiceToTaxSystem, taxSettings } from './tax-gateway.js';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -1943,16 +1944,11 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       return;
     }
     if (path === '/api/identity/users' && request.method === 'POST') {
-      const payload = authorize(request, result, 'identity.manage');
-      if (!payload) return;
-      try {
-        const input = sanitize(JSON.parse(await readBody(request)) as store.CreateUserInput);
-        const weak = passwordError(String(input.password ?? ''));
-        if (weak) { fail(result, weak); return; }
-        const user = await store.createUser(input);
-        await store.recordAudit({ actor: payload.username, action: 'user.create', entity: 'user', entityId: user.id, detail: `${user.username} (${user.role})` });
-        send(result, response(user, 201));
-      } catch (error) { fail(result, error instanceof Error ? error.message : 'ساخت کاربر ناموفق بود'); }
+      // قاعده‌ی یکپارچگیِ سازمان (v1.4.0): ساختِ کاربر فقط از طریقِ «صدورِ حکم» در منابع انسانی انجام می‌شود؛
+      // این مسیرِ مستقل عمداً بسته شده است تا اطلاعاتِ سازمان یکپارچه بماند.
+      const payload = authenticate(request);
+      if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      fail(result, 'ایجادِ کاربر فقط از طریقِ «صدورِ حکم» در منابع انسانی انجام می‌شود؛ ابتدا پرسنل را تعریف کنید و سپس در حکمِ او گروهِ دسترسیِ کاربری را تعیین کنید.', 403, 'USER_CREATE_FORBIDDEN');
       return;
     }
     if (path.startsWith('/api/identity/users/') && request.method === 'PATCH') {
@@ -1961,23 +1957,96 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       try {
         const id = path.split('/').pop() ?? '';
         const input = JSON.parse(await readBody(request)) as { isActive?: boolean; displayName?: string; role?: string; password?: string };
+        // قاعده‌ی یکپارچگی: تغییرِ گروهِ دسترسی فقط از طریقِ حکمِ پرسنلی انجام می‌شود؛ این مسیر نقشِ کاربر را نمی‌پذیرد
+        if (input.role !== undefined) { fail(result, 'تغییرِ گروهِ دسترسیِ کاربری فقط از طریقِ ویرایشِ حکم در منابع انسانی انجام می‌شود.'); return; }
         // سیاستِ گذرواژه فقط وقتی گذرواژه‌ی تازه درخواست شده بررسی می‌شود
         if (input.password !== undefined) {
           const weak = passwordError(String(input.password ?? ''));
           if (weak) { fail(result, weak); return; }
         }
-        const role = input.role === undefined ? undefined : (isRole(input.role) ? input.role : undefined);
-        if (input.role !== undefined && role === undefined) { fail(result, 'نقشِ درخواستی معتبر نیست'); return; }
         const user = await store.updateUser(id, {
           isActive: input.isActive,
           displayName: input.displayName,
-          role,
           password: input.password,
         });
-        const detail = [input.displayName !== undefined ? 'نام نمایشی' : null, input.role !== undefined ? `نقش: ${roleTitle(user.role)}` : null, input.password !== undefined ? 'گذرواژه' : null, input.isActive !== undefined ? (input.isActive ? 'فعال‌سازی' : 'غیرفعال‌سازی') : null].filter(Boolean).join('، ');
+        const detail = [input.displayName !== undefined ? 'نام نمایشی' : null, input.password !== undefined ? 'گذرواژه' : null, input.isActive !== undefined ? (input.isActive ? 'فعال‌سازی' : 'غیرفعال‌سازی') : null].filter(Boolean).join('، ');
         await store.recordAudit({ actor: payload.username, action: 'user.update', entity: 'user', entityId: id, detail: `${user.username} (${detail || 'بدون تغییر'})` });
         send(result, response(user));
       } catch (error) { fail(result, error instanceof Error ? error.message : 'تغییر وضعیت کاربر ناموفق بود'); }
+      return;
+    }
+    // حذفِ دسترسیِ کاربر از سمتِ «هویت و دسترسی»: پرسنل می‌ماند؛ فقط فیلدهای دسترسیِ حکمش خالی می‌شود
+    if (path.startsWith('/api/identity/users/') && request.method === 'DELETE') {
+      const payload = authorize(request, result, 'identity.manage');
+      if (!payload) return;
+      const id = path.split('/').pop() ?? '';
+      try {
+        const outcome = await store.deleteUserAndClearDecrees(id);
+        await store.recordAudit({ actor: payload.username, action: 'user.delete', entity: 'user', entityId: id, detail: outcome.clearedDecrees.length ? `${outcome.username} — حکم‌های خالی‌شده: ${outcome.clearedDecrees.join('، ')}` : outcome.username });
+        send(result, response({ ok: true, username: outcome.username, clearedDecrees: outcome.clearedDecrees }));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'حذف کاربر ناموفق بود'); }
+      return;
+    }
+
+    /* ------------------ حکمِ پرسنلی: تنها مسیرِ تعیینِ گروهِ دسترسیِ کاربری ------------------ */
+
+    // فهرستِ حکم‌ها؛ هر رکورد شاملِ پرسنلِ پیوندشده و وضعیتِ دسترسی است
+    if (path === '/api/hr/decree' && request.method === 'GET') {
+      const payload = authenticate(request);
+      if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      const data = await store.listDecreesStore(resolveOrganization(request, payload));
+      send(result, response({ data, count: data.length }));
+      return;
+    }
+    /** صدورِ حکم؛ اگر گروهِ دسترسی تعیین شود، حسابِ کاربری همین‌جا ساخته یا به کاربرِ موجود پیوند می‌خورد */
+    if (path === '/api/hr/decree' && request.method === 'POST') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      try {
+        const input = JSON.parse(await readBody(request)) as store.DecreeInput;
+        const decree = await store.createDecree(input, resolveOrganization(request, payload));
+        const detail = decree.username ? `${decree.decreeNumber} — دسترسی: ${decree.username} (${roleTitle(decree.role!)})` : `${decree.decreeNumber} — بدون حساب کاربری`;
+        await store.recordAudit({ actor: payload.username, action: 'decree.create', entity: 'decree', entityId: decree.id, detail });
+        send(result, response(decree, 201));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'صدور حکم ناموفق بود'); }
+      return;
+    }
+    /** ویرایشِ حکم؛ تغییرِ گروهِ دسترسی در همین مسیر روی حسابِ کاربریِ پیوندشده اعمال می‌شود */
+    if (path.startsWith('/api/hr/decree/') && request.method === 'PATCH') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      const id = decodeURIComponent(path.slice('/api/hr/decree/'.length));
+      try {
+        const input = JSON.parse(await readBody(request)) as Partial<store.DecreeInput>;
+        const decree = await store.updateDecree(id, input, resolveOrganization(request, payload));
+        const detail = decree.username ? `${decree.decreeNumber} — دسترسی: ${decree.username} (${roleTitle(decree.role!)})` : `${decree.decreeNumber} — بدون حساب کاربری`;
+        await store.recordAudit({ actor: payload.username, action: 'decree.update', entity: 'decree', entityId: decree.id, detail });
+        send(result, response(decree));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'ویرایش حکم ناموفق بود'); }
+      return;
+    }
+    /** لغوِ دسترسی از سمتِ حکم: حساب حذف می‌شود ولی پرسنل و حکم می‌مانند و فیلدهای دسترسی خالی می‌شوند */
+    if (path.startsWith('/api/hr/decree/') && path.endsWith('/revoke') && request.method === 'POST') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      const id = decodeURIComponent(path.slice('/api/hr/decree/'.length).replace('/revoke', ''));
+      try {
+        const outcome = await store.revokeDecreeAccess(id, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'decree.revoke', entity: 'decree', entityId: id, detail: `لغوِ دسترسیِ ${outcome.username ?? 'نامشخص'} — پرسنل در فهرست باقی ماند` });
+        send(result, response({ ok: true, ...outcome }));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'لغو دسترسی ناموفق بود'); }
+      return;
+    }
+    /** حذفِ خودِ حکم؛ اگر حسابِ کاربریِ پیوندشده داشت، آن حساب هم لغو می‌شود (پرسنل در فهرستِ منابع انسانی می‌ماند) */
+    if (path.startsWith('/api/hr/decree/') && request.method === 'DELETE') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      const id = decodeURIComponent(path.slice('/api/hr/decree/'.length));
+      try {
+        await store.deleteDecree(id, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'decree.delete', entity: 'decree', entityId: id });
+        send(result, response({ ok: true }));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'حذف حکم ناموفق بود'); }
       return;
     }
 

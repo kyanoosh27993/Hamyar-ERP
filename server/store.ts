@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { hashPassword, verifyPassword, type RoleId } from './auth.js';
+import { hashPassword, passwordError, verifyPassword, type RoleId } from './auth.js';
 import { balanceSheet, currency, generalLedger, profitLoss, subsidiaryLedger, type LedgerLine } from './accounting-engine.js';
 import { fifoIssueCost, reconcileBank, wacCosting, type BankLedgerLine, type BankStatementRow, type StockMovement as OpsStockMovement } from './operations-engine.js';
 import { calculatePayroll, summarizePayroll, type PayrollInput, type PayrollResult } from './payroll-engine.js';
@@ -44,6 +44,43 @@ export type EmployeeRecord = {
   /** وضعیت همکاری: فعال/غیرفعال */
   isActive: boolean;
   organizationId?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * حکم پرسنلی — تنها مسیرِ رسمیِ تعیینِ «گروهِ دسترسیِ کاربری» در برنامه.
+ * قاعده‌ی یکپارچگی سازمان:
+ * - کاربر فقط از طریقِ حکم ساخته/به پرسنل پیوند داده می‌شود؛ هیچ‌جای دیگری از برنامه حقِ ساختنِ کاربر ندارد.
+ * - حذفِ دسترسیِ کاربر (حذفِ حساب) پرسنل را از منابع انسانی حذف نمی‌کند؛ فقط فیلدهای دسترسیِ حکم خالی می‌شوند
+ *   تا بعداً با صدورِ دسترسیِ متفاوت در همان حکم بتوان دوباره فعالش کرد.
+ * - ممکن است پرسنلی هیچ حسابِ کاربری نداشته باشد (فیلدهای userId/username/role خالی).
+ */
+export type DecreeRecord = {
+  id: string;
+  /** پرسنلی که این حکم به او تعلق دارد */
+  employeeId: string;
+  organizationId?: string;
+  /** شماره‌ی حکم (مثل HR-1405-001) */
+  decreeNumber: string;
+  /** نوع قرارداد: دائمی، موقت، پروژه‌ای و ... */
+  contractType: string;
+  /** تاریخ صدور حکم (ISO یا تاریخِ شمسیِ متنی) */
+  issuedAt?: string;
+  /** تاریخ شروع قرارداد */
+  startsOn?: string;
+  /** تاریخ پایان قرارداد (اختیاری) */
+  endsOn?: string;
+  jobTitle: string;
+  department: string;
+  baseSalary: number;
+  /** شناسه‌ی حسابِ کاربریِ پیوندشده — خالی یعنی این پرسنل بدون اکانت است */
+  userId?: string;
+  /** نامِ کاربریِ پیوندشده (نمایش) */
+  username?: string;
+  /** گروهِ دسترسیِ کاربری (نقش) — خالی یعنی بدون دسترسی */
+  role?: RoleId;
+  isActive: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -285,6 +322,8 @@ export type Database = {
   jwtSecret?: string;
   /** پرونده‌ی پرسنل سازمان‌ها */
   employees: EmployeeRecord[];
+  /** حکم‌های پرسنلی؛ تنها مسیرِ تعیینِ گروهِ دسترسیِ کاربری */
+  decrees: DecreeRecord[];
   /** سرفصل‌های حسابداری سازمان‌ها */
   accounts: AccountRecord[];
 };
@@ -368,7 +407,7 @@ export type RecurringEntry = {
 const dataDirectory = resolve(process.cwd(), process.env.DATA_DIR ?? '.data');
 const dataFile = join(dataDirectory, 'store.json');
 
-const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [], pushSubscriptions: [], employees: [], accounts: [] });
+const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [], pushSubscriptions: [], employees: [], decrees: [], accounts: [] });
 
 let cache: Database | null = null;
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -454,6 +493,8 @@ function load(): Database {
         dashboardLayouts: parsed.dashboardLayouts ?? base.dashboardLayouts,
         pushSubscriptions: parsed.pushSubscriptions ?? base.pushSubscriptions,
         employees: parsed.employees ?? base.employees,
+        // حکم‌های پرسنلی: فیلدِ تازه‌ی نسخه‌های قبل؛ برای داده‌ی قدیمی خالی شروع می‌شود
+        decrees: parsed.decrees ?? base.decrees,
         accounts: parsed.accounts ?? base.accounts,
         vapidKeys: parsed.vapidKeys,
         jwtSecret: parsed.jwtSecret ?? base.jwtSecret,
@@ -1031,7 +1072,7 @@ export async function listUsers(): Promise<Array<Omit<UserRecord, 'passwordHash'
   }));
 }
 
-export type CreateUserInput = { username: string; displayName: string; password: string; role: RoleId };
+export type CreateUserInput = { username: string; displayName: string; password: string; role: RoleId; /** true یعنی این کاربر از طریق حکم ساخته شده و در نخستین ورود باید گذرواژه را عوض کند */ mustChangePassword?: boolean };
 
 export async function createUser(input: CreateUserInput): Promise<Omit<UserRecord, 'passwordHash'>> {
   return commit((database) => {
@@ -1046,6 +1087,8 @@ export async function createUser(input: CreateUserInput): Promise<Omit<UserRecor
       role: input.role,
       isActive: true,
       createdAt: new Date().toISOString(),
+      // کاربرِ ساخته‌شده از مسیرِ حکم با گذرواژه‌ی اولیه‌ی مدیریتی شروع می‌کند؛ نخستین ورود اجباریِ تغییر دارد
+      mustChangePassword: input.mustChangePassword ?? false,
     };
     database.users.push(user);
     const { passwordHash: _ignored, ...safe } = user;
@@ -1183,6 +1226,242 @@ export async function deleteEmployee(id: string, organizationId?: string): Promi
     if (index < 0) throw new Error('پرسنل پیدا نشد');
     if (organizationId && database.employees[index].organizationId && database.employees[index].organizationId !== organizationId) throw new Error('این پرسنل متعلق به شرکت دیگری است');
     database.employees.splice(index, 1);
+    // حکم‌های همین پرسنل هم حذف می‌شوند؛ اگر حسابِ کاربری داشت، حسابش هم لغو می‌شود (پرسنلِ دیگری از دست نمی‌رود)
+    const linked = database.decrees.filter((decree) => decree.employeeId === id);
+    for (const decree of linked) {
+      if (decree.userId) {
+        const userIndex = database.users.findIndex((user) => user.id === decree.userId);
+        if (userIndex >= 0) database.users.splice(userIndex, 1);
+      }
+      const decreeIndex = database.decrees.findIndex((item) => item.id === decree.id);
+      if (decreeIndex >= 0) database.decrees.splice(decreeIndex, 1);
+    }
+  });
+}
+
+/* ------------------------- حکم پرسنلی (تنها مسیرِ تعیینِ دسترسی) ------------------------- */
+
+export type DecreeInput = {
+  employeeId: string;
+  decreeNumber: string;
+  contractType?: string;
+  issuedAt?: string;
+  startsOn?: string;
+  endsOn?: string;
+  jobTitle?: string;
+  department?: string;
+  baseSalary?: number;
+  /** گروهِ دسترسیِ کاربری (نقش)؛ خالی/نامشخص یعنی این پرسنل بدون اکانت ثبت می‌شود */
+  role?: RoleId | '';
+  /** نامِ کاربری برای ساختن یا پیوند به کاربرِ موجود؛ فقط وقتی role انتخاب شده لازم است */
+  username?: string;
+  /** گذرواژه‌ی اولیه؛ فقط برای ساختنِ کاربرِ تازه لازم است (پیوند به کاربرِ موجود بدون گذرواژه انجام می‌شود) */
+  password?: string;
+  isActive?: boolean;
+};
+
+const normalizeDecreeInput = (input: Partial<DecreeInput>, forUpdate = false): Partial<DecreeInput> => {
+  const clean: Partial<DecreeInput> = {};
+  if (input.employeeId !== undefined) clean.employeeId = String(input.employeeId).trim();
+  if (input.decreeNumber !== undefined) clean.decreeNumber = String(input.decreeNumber).trim();
+  if (input.contractType !== undefined) clean.contractType = String(input.contractType).trim();
+  if (input.issuedAt !== undefined) clean.issuedAt = String(input.issuedAt).trim() || undefined;
+  if (input.startsOn !== undefined) clean.startsOn = String(input.startsOn).trim() || undefined;
+  if (input.endsOn !== undefined) clean.endsOn = String(input.endsOn).trim() || undefined;
+  if (input.jobTitle !== undefined) clean.jobTitle = String(input.jobTitle).trim();
+  if (input.department !== undefined) clean.department = String(input.department).trim();
+  if (input.baseSalary !== undefined) clean.baseSalary = Math.max(0, Number(input.baseSalary) || 0);
+  if (input.role !== undefined) clean.role = (input.role || '') as RoleId | '';
+  if (input.username !== undefined) clean.username = String(input.username).trim().toLowerCase();
+  if (input.password !== undefined) clean.password = String(input.password ?? '');
+  if (input.isActive !== undefined) clean.isActive = Boolean(input.isActive);
+  return clean;
+};
+
+export async function listDecreesStore(organizationId?: string): Promise<DecreeRecord[]> {
+  return byOrganization(load().decrees, organizationId).slice().sort((a, b) => a.decreeNumber.localeCompare(b.decreeNumber));
+}
+
+/**
+ * اعمالِ فیلدهای دسترسیِ حکم: ساختِ کاربرِ تازه یا پیوند/به‌روزرسانیِ کاربرِ موجود.
+ * داخلِ commit فراخوانی می‌شود؛ تنها نقطه‌ی ساختِ کاربر در کل برنامه (بجز seed).
+ */
+function applyDecreeAccess(database: Database, decree: DecreeRecord, clean: Partial<DecreeInput>, employeeName: string): void {
+  const role = clean.role === undefined ? undefined : (clean.role || undefined);
+  const username = clean.username === undefined ? undefined : (clean.username || undefined);
+  // خالی‌شدنِ گروهِ دسترسی در حکم = لغوِ دسترسی: حسابِ کاربری حذف می‌شود، پرسنل و حکم می‌مانند و فیلدها خالی می‌شوند
+  if (role === undefined && clean.role !== undefined) {
+    if (decree.userId) {
+      if (database.users.find((user) => user.id === decree.userId && user.username === 'admin')) throw new Error('حسابِ مدیرِ اصلی سیستم قابل لغو نیست');
+      const userIndex = database.users.findIndex((user) => user.id === decree.userId);
+      if (userIndex >= 0) database.users.splice(userIndex, 1);
+    }
+    decree.userId = undefined;
+    decree.username = undefined;
+    decree.role = undefined;
+    return;
+  }
+  const effectiveRole = role ?? decree.role;
+  if (!effectiveRole) return; // هیچ دسترسی درخواست نشده
+  const effectiveUsername = username ?? decree.username;
+  if (!effectiveUsername) throw new Error('برای تعیینِ گروهِ دسترسی، نامِ کاربری الزامی است');
+  if (effectiveUsername === 'admin') throw new Error('حسابِ مدیرِ اصلی سیستم از طریقِ حکم تعیین نمی‌شود');
+  let user = effectiveUsername ? database.users.find((item) => item.username.toLowerCase() === effectiveUsername) : undefined;
+  if (user) {
+    // پیوند به کاربرِ موجود: این کاربر نباید به حکمِ پرسنلِ دیگری متصل باشد
+    const other = database.decrees.find((item) => item.userId === user?.id && item.id !== decree.id);
+    if (other) {
+      const otherEmployee = database.employees.find((item) => item.id === other.employeeId);
+      throw new Error(`نامِ کاربری «${user.username}» از پیش به حکمِ پرسنلِ «${otherEmployee?.fullName ?? 'نامشخص'}» پیوند دارد`);
+    }
+    const isProtected = user.username === 'admin';
+    if (clean.role !== undefined && !isProtected && user.role !== effectiveRole) user.role = effectiveRole;
+    // گذرواژه‌ی اولیه فقط برای پیوندِ تازه/بازنشانیِ عمدی
+    if (clean.password) {
+      user.passwordHash = hashPassword(String(clean.password));
+      user.mustChangePassword = true;
+    }
+    if (!user.isActive) user.isActive = true;
+  } else {
+    if (!clean.password) throw new Error('برای ساختنِ حسابِ کاربریِ جدید، گذرواژه‌ی اولیه الزامی است');
+    const weak = passwordError(String(clean.password));
+    if (weak) throw new Error(weak);
+    user = {
+      id: randomUUID(),
+      username: effectiveUsername,
+      displayName: employeeName,
+      passwordHash: hashPassword(String(clean.password)),
+      role: effectiveRole,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      mustChangePassword: true,
+    };
+    database.users.push(user);
+  }
+  decree.userId = user.id;
+  decree.username = user.username;
+  decree.role = user.role;
+}
+
+export async function createDecree(input: DecreeInput, organizationId?: string): Promise<DecreeRecord> {
+  const clean = normalizeDecreeInput(input) as DecreeInput;
+  if (!clean.employeeId) throw new Error('انتخابِ پرسنل الزامی است');
+  if (!clean.decreeNumber) throw new Error('شماره‌ی حکم الزامی است');
+  return commit((database) => {
+    const employee = byOrganization(database.employees, organizationId).find((item) => item.id === clean.employeeId);
+    if (!employee) throw new Error('پرسنلِ انتخاب‌شده پیدا نشد');
+    const conflict = byOrganization(database.decrees, organizationId).find((item) => item.decreeNumber === clean.decreeNumber);
+    if (conflict) throw new Error(`شماره‌ی حکم «${clean.decreeNumber}» قبلاً ثبت شده است`);
+    const now = new Date().toISOString();
+    const decree: DecreeRecord = {
+      id: randomUUID(),
+      employeeId: employee.id,
+      organizationId,
+      decreeNumber: clean.decreeNumber,
+      contractType: clean.contractType ?? 'دائمی',
+      issuedAt: clean.issuedAt,
+      startsOn: clean.startsOn,
+      endsOn: clean.endsOn,
+      jobTitle: clean.jobTitle ?? employee.jobTitle,
+      department: clean.department ?? employee.department,
+      baseSalary: clean.baseSalary ?? employee.baseSalary,
+      isActive: clean.isActive ?? true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    database.decrees.push(decree);
+    applyDecreeAccess(database, decree, clean, employee.fullName);
+    return decree;
+  });
+}
+
+export async function updateDecree(id: string, input: Partial<DecreeInput>, organizationId?: string): Promise<DecreeRecord> {
+  const clean = normalizeDecreeInput(input, true);
+  return commit((database) => {
+    const decree = database.decrees.find((item) => item.id === id);
+    if (!decree) throw new Error('حکم پیدا نشد');
+    if (organizationId && decree.organizationId && decree.organizationId !== organizationId) throw new Error('این حکم متعلق به شرکت دیگری است');
+    if (clean.employeeId !== undefined && clean.employeeId !== decree.employeeId) {
+      const employee = byOrganization(database.employees, organizationId).find((item) => item.id === clean.employeeId);
+      if (!employee) throw new Error('پرسنلِ انتخاب‌شده پیدا نشد');
+      decree.employeeId = employee.id;
+    }
+    if (clean.decreeNumber !== undefined && clean.decreeNumber !== decree.decreeNumber) {
+      const conflict = byOrganization(database.decrees, organizationId).find((item) => item.id !== id && item.decreeNumber === clean.decreeNumber);
+      if (conflict) throw new Error(`شماره‌ی حکم «${clean.decreeNumber}» قبلاً ثبت شده است`);
+      decree.decreeNumber = clean.decreeNumber;
+    }
+    if (clean.contractType !== undefined) decree.contractType = clean.contractType;
+    if (clean.issuedAt !== undefined) decree.issuedAt = clean.issuedAt;
+    if (clean.startsOn !== undefined) decree.startsOn = clean.startsOn;
+    if (clean.endsOn !== undefined) decree.endsOn = clean.endsOn;
+    if (clean.jobTitle !== undefined) decree.jobTitle = clean.jobTitle;
+    if (clean.department !== undefined) decree.department = clean.department;
+    if (clean.baseSalary !== undefined) decree.baseSalary = clean.baseSalary;
+    if (clean.isActive !== undefined) decree.isActive = clean.isActive;
+    const employee = database.employees.find((item) => item.id === decree.employeeId);
+    applyDecreeAccess(database, decree, clean, employee?.fullName ?? decree.username ?? '');
+    decree.updatedAt = new Date().toISOString();
+    return decree;
+  });
+}
+
+/** لغوِ دسترسیِ کاربری از سمتِ حکم: حسابِ کاربری حذف می‌شود ولی پرسنل و حکم می‌مانند و فیلدهای دسترسیِ حکم خالی می‌شوند */
+export async function revokeDecreeAccess(id: string, organizationId?: string): Promise<{ username: string | undefined }> {
+  return commit((database) => {
+    const decree = database.decrees.find((item) => item.id === id);
+    if (!decree) throw new Error('حکم پیدا نشد');
+    if (organizationId && decree.organizationId && decree.organizationId !== organizationId) throw new Error('این حکم متعلق به شرکت دیگری است');
+    const username = decree.username;
+    if (decree.userId) {
+      const userIndex = database.users.findIndex((user) => user.id === decree.userId);
+      if (userIndex >= 0) database.users.splice(userIndex, 1);
+    }
+    decree.userId = undefined;
+    decree.username = undefined;
+    decree.role = undefined;
+    decree.updatedAt = new Date().toISOString();
+    return { username };
+  });
+}
+
+export async function deleteDecree(id: string, organizationId?: string): Promise<void> {
+  await commit((database) => {
+    const index = database.decrees.findIndex((item) => item.id === id);
+    if (index < 0) throw new Error('حکم پیدا نشد');
+    if (organizationId && database.decrees[index].organizationId && database.decrees[index].organizationId !== organizationId) throw new Error('این حکم متعلق به شرکت دیگری است');
+    const decree = database.decrees[index];
+    if (decree.userId) {
+      const userIndex = database.users.findIndex((user) => user.id === decree.userId);
+      if (userIndex >= 0) database.users.splice(userIndex, 1);
+    }
+    database.decrees.splice(index, 1);
+  });
+}
+
+/**
+ * حذفِ حسابِ کاربری از سمتِ مدیریتِ کاربران (هویت و دسترسی):
+ * پرسنل از منابع انسانی حذف نمی‌شود؛ فقط فیلدهای دسترسیِ حکمِ همان فرد خالی می‌شود
+ * تا بعداً در همان حکم بتوان گروهِ دسترسیِ متفاوتی تعیین کرد.
+ */
+export async function deleteUserAndClearDecrees(id: string): Promise<{ username: string; clearedDecrees: string[] }> {
+  return commit((database) => {
+    const user = database.users.find((item) => item.id === id);
+    if (!user) throw new Error('کاربر پیدا نشد');
+    if (user.username === 'admin') throw new Error('حسابِ مدیرِ اصلی سیستم قابل حذف نیست');
+    const cleared: string[] = [];
+    for (const decree of database.decrees) {
+      if (decree.userId === id || (decree.username && decree.username.toLowerCase() === user.username.toLowerCase())) {
+        decree.userId = undefined;
+        decree.username = undefined;
+        decree.role = undefined;
+        decree.updatedAt = new Date().toISOString();
+        cleared.push(decree.decreeNumber);
+      }
+    }
+    const index = database.users.findIndex((item) => item.id === id);
+    if (index >= 0) database.users.splice(index, 1);
+    return { username: user.username, clearedDecrees: cleared };
   });
 }
 

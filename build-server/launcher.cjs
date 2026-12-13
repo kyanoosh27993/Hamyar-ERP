@@ -21,7 +21,7 @@ const http = require('http');
 const net = require('net');
 const path = require('path');
 
-const LAUNCHER_VERSION = '1.3.0';
+const LAUNCHER_VERSION = '1.4.0';
 
 /* ------------------------------------------------------------------ */
 /* پوشه‌ی برنامه: در بسته‌ی pkg، کنارِ خودِ exe؛ در حالتِ node، مسیرِ جاری */

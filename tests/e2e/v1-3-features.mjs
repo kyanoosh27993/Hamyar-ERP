@@ -3,7 +3,7 @@
  *  ۱) تعریف پرسنل جدید و ویرایش آن (POST/PATCH /api/hr/employees)
  *  ۲) ویرایش سرفصل حسابداری (PATCH /api/accounting/accounts/:code)
  *  ۳) ویرایش کاربر (نام نمایشی/نقش) و بازنشانی گذرواژه توسط مدیر (PATCH /api/identity/users/:id)
- *  ۴) تغییر گذرواژه توسط خود کاربر (POST /api/auth/change-password)
+ *  ۴) سیاستِ یکپارچگی (v1.4.0): بسته‌شدنِ ساختِ مستقلِ کاربر و تغییرِ نقش از مسیرِ هویت
  *  ۵) پرچمِ تغییرِ اجباری گذرواژه در نخستین ورود (mustChangePassword)
  *  ۶) دکمه‌های تازه‌ی رابط کاربری (پرسنل جدید / کاربر جدید / ثبت کارکرد)
  */
@@ -71,53 +71,61 @@ const authed = (token) => (input, init = {}) => fetch(`${API}${input}`, {
   await call(`/api/accounting/accounts/${madeBody?.code}`, { method: 'DELETE' });
 }
 
-// ------------------------------------------------------- ۴) کاربران: ساخت، ویرایش، بازنشانی گذرواژه
+// ------------------------------------------------------- ۴) کاربران: سیاستِ یکپارچگی — ساختِ مستقل بسته است، تغییرِ نقش فقط از حکم
 {
   const { body } = await apiLogin('admin', 'admin123');
   const call = authed(body.token);
-  const username = `test${stamp}`;
-  const made = await call('/api/identity/users', { method: 'POST', body: JSON.stringify({ username, displayName: 'کاربر آزمون', role: 'accountant', password: 'test12345' }) });
-  const madeBody = await made.json().catch(() => ({}));
-  check('ایجاد کاربر جدید با نقش و گذرواژه انجام می‌شود', made.status === 201 && Boolean(madeBody?.id), `status=${made.status}`);
-  const edited = await call(`/api/identity/users/${madeBody?.id}`, { method: 'PATCH', body: JSON.stringify({ displayName: 'کاربر ویرایش‌شده', role: 'sales' }) });
-  const editedBody = await edited.json().catch(() => ({}));
-  check('ویرایش نام نمایشی و نقش کاربر انجام می‌شود', edited.status === 200 && editedBody?.role === 'sales', `status=${edited.status}`);
-  const reset = await call(`/api/identity/users/${madeBody?.id}`, { method: 'PATCH', body: JSON.stringify({ password: 'newpass99' }) });
-  check('بازنشانی گذرواژه کاربر توسط مدیر انجام می‌شود', reset.status === 200, `status=${reset.status}`);
-  const weak = await call(`/api/identity/users/${madeBody?.id}`, { method: 'PATCH', body: JSON.stringify({ password: 'short' }) });
-  check('گذرواژه‌ی ضعیف پذیرفته نمی‌شود', weak.status === 400, `status=${weak.status}`);
-
-  // تغییر گذرواژه توسط خود کاربر
-  const userLogin = await apiLogin(username, 'newpass99');
-  check('کاربر با گذرواژه‌ی بازنشانی‌شده وارد می‌شود', userLogin.response.status === 200);
-  const userToken = userLogin.body?.token;
-  const change = await fetch(`${API}/api/auth/change-password`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` }, body: JSON.stringify({ currentPassword: 'newpass99', newPassword: 'final9999' }) });
-  check('تغییر گذرواژه توسط خود کاربر انجام می‌شود', change.status === 200, `status=${change.status}`);
-  const relogin = await apiLogin(username, 'final9999');
-  check('ورود با گذرواژه‌ی تازه موفق است و پرچمِ تغییر برداشته شده', relogin.response.status === 200 && relogin.body?.user?.mustChangePassword === false, `status=${relogin.response.status}, mustChange=${relogin.body?.user?.mustChangePassword}`);
-  const wrong = await fetch(`${API}/api/auth/change-password`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userLogin.body?.token}` }, body: JSON.stringify({ currentPassword: 'pass-asib', newPassword: 'whatever1' }) });
-  check('تغییر گذرواژه با گذرواژه‌ی فعلیِ نادرست پذیرفته نمی‌شود', wrong.status === 400, `status=${wrong.status}`);
+  const forbidden = await call('/api/identity/users', { method: 'POST', body: JSON.stringify({ username: `test${stamp}`, displayName: 'کاربر آزمون', role: 'accountant', password: 'test12345' }) });
+  const forbiddenBody = await forbidden.json().catch(() => ({}));
+  check('ساختِ مستقلِ کاربر از مسیر هویت پذیرفته نمی‌شود (403)', forbidden.status === 403 && /صدورِ حکم/.test(forbiddenBody?.error ?? ''), `status=${forbidden.status}, error=${forbiddenBody?.error ?? ''}`);
+  const usersList = await call('/api/identity/users');
+  const usersBody = await usersList.json().catch(() => ({ data: [] }));
+  const someUser = (usersBody?.data ?? []).find((row) => row.username !== 'admin');
+  if (someUser) {
+    const roleChange = await call(`/api/identity/users/${someUser.id}`, { method: 'PATCH', body: JSON.stringify({ role: 'sales' }) });
+    check('تغییرِ نقش از مسیر هویت پذیرفته نمی‌شود (400)', roleChange.status === 400, `status=${roleChange.status}`);
+    const renamed = await call(`/api/identity/users/${someUser.id}`, { method: 'PATCH', body: JSON.stringify({ displayName: 'کاربر آزمونِ نام' }) });
+    check('ویرایشِ نامِ نمایشیِ کاربر از مسیر هویت انجام می‌شود', renamed.status === 200, `status=${renamed.status}`);
+    const weak = await call(`/api/identity/users/${someUser.id}`, { method: 'PATCH', body: JSON.stringify({ password: 'short' }) });
+    check('گذرواژه‌ی ضعیف پذیرفته نمی‌شود', weak.status === 400, `status=${weak.status}`);
+  } else {
+    check('کاربری غیر از admin برای آزمونِ ویرایش پیدا شد', false, 'no user');
+  }
 }
 
-// ------------------------------------------------------- ۵) رابط کاربری: دکمه‌ها و مودال‌های تازه
+// ------------------------------------------------------- ۵) رابط کاربری: سیاستِ یکپارچگی در دکمه‌ها
 {
   const { doc, window } = await boot();
   await wait(1500);
   await goModule(doc, window, 'hr');
   await wait(500);
   check('دکمه‌ی «پرسنل جدید» در صفحه‌ی منابع انسانی هست', Boolean(doc.querySelector('#new-employee')));
+  check('دکمه‌ی «صدور حکم» در منابع انسانی هست', Boolean(doc.querySelector('#new-decree')));
   check('دکمه‌ی «ثبت کارکرد و حقوق» در منابع انسانی هست', Boolean(doc.querySelector('#new-payroll')));
   doc.querySelector('#new-employee')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   await wait(400);
   check('فرمِ تعریف پرسنل جدید باز می‌شود', Boolean(doc.querySelector('#employee-form [name="personnelCode"]')));
   doc.querySelector('[data-close="employee-modal"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   await wait(300);
+  doc.querySelector('#new-decree')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await wait(400);
+  check('فرمِ صدور حکم با انتخابِ پرسنل و گروهِ دسترسی باز می‌شود', Boolean(doc.querySelector('#decree-form [name="employeeId"]')) && Boolean(doc.querySelector('#decree-form [name="role"]')), `decree-form=${Boolean(doc.querySelector('#decree-form'))}`);
+  doc.querySelector('[data-close="decree-modal"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await wait(300);
   await goModule(doc, window, 'identity');
   await wait(500);
-  check('دکمه‌ی «کاربر جدید» در صفحه‌ی هویت هست', Boolean(doc.querySelector('#new-user')));
-  doc.querySelector('#new-user')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-  await wait(400);
-  check('فرمِ ایجاد کاربر باز می‌شود', Boolean(doc.querySelector('#user-form [name="username"]')));
+  check('دکمه‌ی «کاربر جدید» از صفحه‌ی هویت حذف شده است', !doc.querySelector('#new-user'));
+  const editUserButton = doc.querySelector('[data-edit-user]');
+  if (editUserButton) {
+    editUserButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(400);
+    check('فرمِ ویرایشِ کاربر دیگر فیلدِ نقش ندارد (نقش فقط از حکم)', Boolean(doc.querySelector('#user-form [name="displayName"]')) && !doc.querySelector('#user-form [name="role"]'), `role-field=${Boolean(doc.querySelector('#user-form [name="role"]'))}`);
+    doc.querySelector('[data-close="user-modal"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+  } else {
+    check('دکمه‌ی ویرایشِ کاربر در فهرست هست', false, 'no edit button');
+  }
+  check('دکمه‌ی «حذف دسترسی» در فهرستِ کاربران هست', Boolean(doc.querySelector('[data-delete-user]')));
 }
 
 // ------------------------------------------------------- ۶) پنجره‌ی اجباری تغییر گذرواژه در UI

@@ -346,6 +346,8 @@ type PayrollRun = { id: string; title: string; period: string; grossTotal: numbe
 type FixedAsset = { id: string; assetCode: string; title: string; location: string; acquisitionCost: number; usefulLifeMonths: number; accumulatedDepreciation: number; status: string; isDemo?: boolean };
 type ProductionOrder = { id: string; orderNumber: number; productTitle: string; plannedQuantity: number; materialTitle: string; materialCost: number; laborCost: number; overheadCost?: number; totalCost: number; status: string; isDemo?: boolean };
 type UserRecord = { id: string; username: string; name: string; role: string; isActive: boolean };
+/** حکمِ پرسنلی — تنها مسیرِ تعیینِ گروهِ دسترسیِ کاربری؛ userId خالی یعنی پرسنلِ بدونِ اکانت */
+type DecreeItem = { id: string; employeeId: string; decreeNumber: string; contractType: string; issuedAt?: string; startsOn?: string; endsOn?: string; jobTitle: string; department: string; baseSalary: number; userId?: string; username?: string; role?: string; isActive: boolean };
 
 type CrmLead = { id: string; name: string; stage: string; value: number; owner: string; isDemo?: boolean };
 type CrmTicket = { id: string; title: string; priority: string; status: string; isDemo?: boolean };
@@ -505,6 +507,7 @@ let purchaseOrders: PurchaseOrder[] = readKey<PurchaseOrder[]>('erp-purchases', 
 let inventoryItems: InventoryItem[] = readKey<InventoryItem[]>('erp-inventory', []);
 let users: UserRecord[] = readKey<UserRecord[]>('erp-users', []);
 let employees: Employee[] = readKey<Employee[]>('erp-employees', []);
+let decrees: DecreeItem[] = readKey<DecreeItem[]>('erp-decrees', []);
 let payrollRuns: PayrollRun[] = readKey<PayrollRun[]>('erp-payroll', []);
 let fixedAssets: FixedAsset[] = readKey<FixedAsset[]>('erp-assets', []);
 let productionOrders: ProductionOrder[] = readKey<ProductionOrder[]>('erp-production', []);
@@ -840,7 +843,7 @@ async function afterSessionEstablished(): Promise<void> {
 /* ------------------------- فضای کاری روی سرور ------------------------- */
 
 /** کلیدهایی که نسخه‌ی مرجعشان روی سرور نگه داشته می‌شود */
-const WORKSPACE_KEYS = ['erp-records', 'erp-journals', 'erp-accounts', 'erp-treasury', 'erp-sales', 'erp-purchases', 'erp-inventory', 'erp-users', 'erp-employees', 'erp-payroll', 'erp-assets', 'erp-production', 'erp-crm-leads', 'erp-crm-tickets', 'erp-budget', 'erp-contact', 'erp-credit-limits'] as const;
+const WORKSPACE_KEYS = ['erp-decrees', 'erp-records', 'erp-journals', 'erp-accounts', 'erp-treasury', 'erp-sales', 'erp-purchases', 'erp-inventory', 'erp-users', 'erp-employees', 'erp-payroll', 'erp-assets', 'erp-production', 'erp-crm-leads', 'erp-crm-tickets', 'erp-budget', 'erp-contact', 'erp-credit-limits'] as const;
 
 /**
  * بارگذاریِ فضای کاریِ شرکت از سرور. نسخه‌ی سرور همیشه مرجع است و جای کشِ مرورگر
@@ -1381,8 +1384,12 @@ function render(): void {
     document.querySelector<HTMLButtonElement>('#cost-post')?.addEventListener('click', () => void postProductionOrder());
   }
   document.querySelectorAll<HTMLButtonElement>('[data-delete-account]').forEach((button) => button.addEventListener('click', () => deleteAccountLocal(button.dataset.deleteAccount ?? '')));
-  document.querySelector<HTMLButtonElement>('#new-user')?.addEventListener('click', () => openUserForm());
   document.querySelectorAll<HTMLButtonElement>('[data-edit-user]').forEach((button) => button.addEventListener('click', () => openUserForm(button.dataset.editUser ?? '')));
+  document.querySelectorAll<HTMLButtonElement>('[data-delete-user]').forEach((button) => button.addEventListener('click', () => void deleteUserAccess(button.dataset.deleteUser ?? '')));
+  document.querySelector<HTMLButtonElement>('#new-decree')?.addEventListener('click', () => openDecreeForm());
+  document.querySelectorAll<HTMLButtonElement>('[data-edit-decree]').forEach((button) => button.addEventListener('click', () => openDecreeForm(button.dataset.editDecree ?? '')));
+  document.querySelectorAll<HTMLButtonElement>('[data-revoke-decree]').forEach((button) => button.addEventListener('click', () => void revokeDecreeAccess(button.dataset.revokeDecree ?? '')));
+  document.querySelectorAll<HTMLButtonElement>('[data-delete-decree]').forEach((button) => button.addEventListener('click', () => void deleteDecreeConfirm(button.dataset.deleteDecree ?? '')));
   document.querySelectorAll<HTMLButtonElement>('[data-edit-organization]').forEach((button) => button.addEventListener('click', () => openOrganizationEditForm(button.dataset.editOrganization ?? '')));
   document.querySelector<HTMLFormElement>('#journal-form')?.addEventListener('input', updateJournalTotals);
   bindBackupPanel();
@@ -3221,7 +3228,16 @@ const actionLabels: Record<string, string> = {
   'numbering.reserve': 'دریافت شماره سند',
 };
 
-function identityMarkup(): string { return `<section class="access-page"><div class="access-kpis"><article><span>کاربران فعال</span><strong>${users.filter((user) => user.isActive).length}</strong><small>کاربر</small></article><article><span>نقش‌های سازمانی</span><strong>۴</strong><small>نقش</small></article><article><span>ماژول‌های محافظت‌شده</span><strong>۱۶</strong><small>ماژول</small></article></div><div class="panel user-list"><div class="panel-heading"><div><h2>کاربران و نقش‌ها</h2><p>ایجاد، ویرایش، فعال‌سازی کاربر و کنترل دسترسی عملیاتی</p></div><div style="display:flex;gap:8px;align-items:center"><span class="count">RBAC</span><button class="primary-button" id="new-user">＋ کاربر جدید</button></div></div>${users.map((user) => `<div class="user-row"><div class="avatar">${user.name.charAt(0)}</div><div><strong>${escapeHtml(user.name)}</strong><small>${user.username}</small></div><span class="role-pill">${escapeHtml(user.role)}</span><span class="status ${user.isActive ? 'approved' : 'pending'}">${user.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-edit-user="${user.id}">ویرایش</button><button class="user-toggle" data-user-toggle="${user.id}">${user.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}</button></div>`).join('')}</div><div class="permission-note"><strong>مدل دسترسی</strong><span>هر نقش مجموعه‌ای از مجوزهاست و دسترسی بر اساس شرکت، شعبه، انبار و عملیات قابل محدودسازی است.</span></div>${sessionPanelMarkup()}${rolesPanelMarkup()}${auditPanelMarkup()}</section>`; }
+function identityMarkup(): string {
+  /** پرسنلِ پیوندشده به هر حسابِ کاربری از طریقِ حکم مشخص می‌شود */
+  const linkedEmployeeOf = (userId: string): string => {
+    const decree = decrees.find((item) => item.userId === userId);
+    if (!decree) return '';
+    const employee = employees.find((item) => item.id === decree.employeeId);
+    return employee ? employee.fullName : '';
+  };
+  return `<section class="access-page"><div class="access-kpis"><article><span>کاربران فعال</span><strong>${users.filter((user) => user.isActive).length}</strong><small>کاربر</small></article><article><span>نقش‌های سازمانی</span><strong>۴</strong><small>نقش</small></article><article><span>ماژول‌های محافظت‌شده</span><strong>۱۶</strong><small>ماژول</small></article></div><div class="panel user-list"><div class="panel-heading"><div><h2>کاربران و نقش‌ها</h2><p>ساختِ کاربر فقط از طریقِ «صدورِ حکم» در منابع انسانی انجام می‌شود؛ این بخش برای مشاهده، ویرایشِ نامِ نمایشی، بازنشانیِ گذرواژه و حذفِ دسترسی است.</p></div><div style="display:flex;gap:8px;align-items:center"><span class="count">RBAC</span></div></div>${users.map((user) => { const linked = linkedEmployeeOf(user.id); return `<div class="user-row"><div class="avatar">${user.name.charAt(0)}</div><div><strong>${escapeHtml(user.name)}</strong><small>${user.username}${linked ? ` · ${escapeHtml(linked)}` : ''}</small></div><span class="role-pill">${escapeHtml(user.role)}</span><span class="status ${user.isActive ? 'approved' : 'pending'}">${user.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-edit-user="${user.id}">ویرایش</button><button class="user-toggle" data-user-toggle="${user.id}">${user.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}</button>${user.username !== 'admin' ? `<button class="user-toggle danger" data-delete-user="${user.id}">حذف دسترسی</button>` : ''}</div>`; }).join('')}</div><div class="permission-note"><strong>یکپارچگی سازمانی</strong><span>حسابِ کاربری فقط با «صدور حکم» در منابع انسانی ساخته می‌شود. حذفِ دسترسی، پرسنل را از فهرستِ منابع انسانی حذف نمی‌کند؛ فقط فیلدهای دسترسیِ حکمِ او خالی می‌شود تا بعداً دسترسیِ متفاوتی در همان حکم تعیین شود.</span></div>${sessionPanelMarkup()}${rolesPanelMarkup()}${auditPanelMarkup()}</section>`;
+}
 
 function sessionPanelMarkup(): string {
   const permissions = session?.permissions ?? [];
@@ -3346,7 +3362,7 @@ async function loadServerData(force = false): Promise<boolean> {
 let serverDataInFlight: Promise<boolean> | null = null;
 let lastServerDataAt = 0;
 async function loadServerDataInner(): Promise<boolean> {
-  const [documents, periods, centers, flow, journals, balances, summary, costing, movements, reconciliation, payslips, payrollTotalsResult, checkRows, checkTotals, insight, dashboardLayoutResult, accountRows, employeeRows, userRows] = await Promise.all([
+  const [documents, periods, centers, flow, journals, balances, summary, costing, movements, reconciliation, payslips, payrollTotalsResult, checkRows, checkTotals, insight, dashboardLayoutResult, accountRows, employeeRows, userRows, decreeRows] = await Promise.all([
     apiFetch('/api/documents'),
     apiFetch('/api/fiscal-periods'),
     apiFetch('/api/cost-centers'),
@@ -3366,6 +3382,7 @@ async function loadServerDataInner(): Promise<boolean> {
     apiFetch('/api/accounting/accounts'),
     apiFetch('/api/hr/employees'),
     apiFetch('/api/identity/users'),
+    apiFetch('/api/hr/decree'),
   ]);
   if (!documents?.ok && !periods?.ok && !centers?.ok && !flow?.ok && !journals?.ok) return false;
   const before = JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
@@ -3416,6 +3433,14 @@ async function loadServerDataInner(): Promise<boolean> {
     if (JSON.stringify(mapped) !== JSON.stringify(users)) {
       users = mapped;
       store('erp-users', users);
+      directoryChanged = true;
+    }
+  }
+  if (decreeRows?.ok) {
+    const rows = ((await decreeRows.json()) as { data: DecreeItem[] }).data;
+    if (JSON.stringify(rows) !== JSON.stringify(decrees)) {
+      decrees = rows;
+      store('erp-decrees', decrees);
       directoryChanged = true;
     }
   }
@@ -4666,7 +4691,21 @@ async function connectToServer(event: SubmitEvent): Promise<void> {
 }
 
 function workflowMarkup(): string { const pending = [...savedRecords.filter((record) => record.status === 'در انتظار'), ...purchaseOrders.filter((order) => order.status === 'در انتظار').map((order) => ({ id: order.id, title: `سفارش خرید ${order.orderNumber}`, category: 'خرید و تدارکات', owner: order.supplierName, status: order.status, date: 'امروز' }))]; return `<section class="workflow-page"><div class="workflow-banner"><div><span class="section-kicker">کارتابل من</span><h2>موارد منتظر تأیید</h2><p>با تأیید هر مورد، عملیات از مرحله پیش‌نویس عبور می‌کند.</p></div><strong>${pending.length}<small>مورد باز</small></strong></div><div class="panel workflow-list">${pending.map((item) => `<div class="workflow-row"><span class="workflow-stage">در انتظار</span><div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.category)} · ${escapeHtml(item.owner)} · ${item.date}</small></div><button data-action="approve" data-id="${item.id}">تأیید و ادامه</button></div>`).join('') || '<div class="records-empty">کارتابل شما خالی است.</div>'}</div></section>`; }
-function hrMarkup(): string { return `<section class="people-page"><div class="people-kpis"><article><span>کارکنان فعال</span><strong>${employees.filter((employee) => employee.isActive).length}</strong><small>نفر</small></article><article><span>حقوق ناخالص دوره</span><strong>${payrollRuns.reduce((sum, run) => sum + run.grossTotal, 0).toLocaleString('fa-IR')}</strong><small>ریال</small></article><article><span>فیش‌های آماده بررسی</span><strong>${payrollRuns.length}</strong><small>فیش</small></article></div><div class="people-toolbar"><div><h2>منابع انسانی و حقوق</h2><p>پرونده کارکنان، کارکرد و محاسبه حقوق را از همین میزکار مدیریت کنید.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary-button" id="new-employee">＋ پرسنل جدید</button><button class="primary-button" id="new-payroll">＋ ثبت کارکرد و حقوق</button></div></div><div class="people-columns"><div class="panel employee-list"><div class="panel-heading"><div><h2>کارکنان</h2><p>داده نمونه آموزشی کارکنان سازمان</p></div></div>${employees.map((employee) => `<div class="employee-row"><div class="avatar">${employee.fullName.charAt(0)}</div><div><strong>${escapeHtml(employee.fullName)}</strong><small>${employee.personnelCode} · ${escapeHtml(employee.jobTitle)} · ${escapeHtml(employee.department)}</small></div><b>${employee.baseSalary.toLocaleString('fa-IR')} ریال</b><span class="status ${employee.isActive ? 'approved' : 'pending'}">${employee.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-edit-employee="${employee.id}">ویرایش</button><button class="user-toggle" data-delete-employee="${employee.id}">حذف</button></div>`).join('')}</div><div class="panel payslip-list"><div class="panel-heading"><div><h2>فیش‌های حقوق</h2><p>هزینه حقوق به حسابداری متصل است</p></div></div>${payrollRuns.map((run) => `<div class="payslip-row"><div><strong>${escapeHtml(run.title)}</strong><small>${escapeHtml(run.employeeName)} · ${run.period} ${run.isDemo ? '· داده نمونه آموزشی' : ''}</small></div><span class="status pending">${run.status}</span><b>${run.netTotal.toLocaleString('fa-IR')} ریال</b></div>`).join('')}</div></div></section>`; }
+function hrMarkup(): string {
+  /** حکمِ دارایِ دسترسی برای هر پرسنل (اگر باشد) */
+  const activeDecreeOf = (employeeId: string): DecreeItem | undefined => decrees.find((item) => item.employeeId === employeeId && item.userId);
+  const roleTitleOf = (roleId?: string): string => roleCatalog.find((item) => item.id === roleId)?.title ?? (roleId ? 'دارای دسترسی' : 'بدون اکانت');
+  const decreeRowsMarkup = decrees.length
+    ? decrees.map((decree) => {
+        const employee = employees.find((item) => item.id === decree.employeeId);
+        const accessPill = decree.userId
+          ? `<span class="role-pill">${escapeHtml(roleTitleOf(decree.role))}</span><button class="user-toggle" data-edit-decree="${decree.id}">ویرایش</button><button class="user-toggle danger" data-revoke-decree="${decree.id}">لغو دسترسی</button>`
+          : `<span class="status pending">بدون اکانت</span><button class="user-toggle" data-edit-decree="${decree.id}">ویرایش</button><button class="user-toggle danger" data-delete-decree="${decree.id}">حذف</button>`;
+        return `<div class="employee-row"><div class="avatar">${escapeHtml((employee?.fullName ?? '؟').charAt(0))}</div><div><strong>${escapeHtml(employee?.fullName ?? 'پرسنلِ حذف‌شده')}</strong><small>${escapeHtml(decree.decreeNumber)} · ${escapeHtml(decree.contractType)} · ${escapeHtml(decree.jobTitle)} · ${escapeHtml(decree.department)}</small></div><b>${decree.baseSalary.toLocaleString('fa-IR')} ریال</b>${accessPill}</div>`;
+      }).join('')
+    : '<p class="empty-hint">هنوز حکمی صادر نشده است؛ برای تعیینِ گروهِ دسترسیِ کاربری، «صدور حکم» را بزنید.</p>';
+  return `<section class="people-page"><div class="people-kpis"><article><span>کارکنان فعال</span><strong>${employees.filter((employee) => employee.isActive).length}</strong><small>نفر</small></article><article><span>حقوق ناخالص دوره</span><strong>${payrollRuns.reduce((sum, run) => sum + run.grossTotal, 0).toLocaleString('fa-IR')}</strong><small>ریال</small></article><article><span>فیش‌های آماده بررسی</span><strong>${payrollRuns.length}</strong><small>فیش</small></article></div><div class="people-toolbar"><div><h2>منابع انسانی و حقوق</h2><p>پرونده کارکنان، حکم، کارکرد و محاسبه حقوق را از همین میزکار مدیریت کنید؛ گروهِ دسترسیِ کاربری فقط از طریقِ حکم تعیین می‌شود.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary-button" id="new-employee">＋ پرسنل جدید</button><button class="primary-button" id="new-decree">＋ صدور حکم</button><button class="primary-button" id="new-payroll">＋ ثبت کارکرد و حقوق</button></div></div><div class="panel employee-list" style="margin-bottom:16px"><div class="panel-heading"><div><h2>قرارداد و حکم</h2><p>حکمِ پرسنلی، تنها مسیرِ تعیینِ گروهِ دسترسیِ کاربری است؛ لغوِ دسترسی، پرسنل را از فهرستِ کارکنان حذف نمی‌کند.</p></div></div>${decreeRowsMarkup}</div><div class="people-columns"><div class="panel employee-list"><div class="panel-heading"><div><h2>کارکنان</h2><p>پرونده‌ی کارکنانِ سازمان؛ ممکن است بعضی کارکنان بدونِ حسابِ کاربری باشند.</p></div></div>${employees.map((employee) => { const decree = activeDecreeOf(employee.id); return `<div class="employee-row"><div class="avatar">${employee.fullName.charAt(0)}</div><div><strong>${escapeHtml(employee.fullName)}</strong><small>${employee.personnelCode} · ${escapeHtml(employee.jobTitle)} · ${escapeHtml(employee.department)}</small></div><b>${employee.baseSalary.toLocaleString('fa-IR')} ریال</b>${decree ? `<span class="role-pill">${escapeHtml(roleTitleOf(decree.role))}</span>` : '<span class="status pending">بدون اکانت</span>'}<span class="status ${employee.isActive ? 'approved' : 'pending'}">${employee.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-edit-employee="${employee.id}">ویرایش</button><button class="user-toggle" data-delete-employee="${employee.id}">حذف</button></div>`; }).join('')}</div><div class="panel payslip-list"><div class="panel-heading"><div><h2>فیش‌های حقوق</h2><p>هزینه حقوق به حسابداری متصل است</p></div></div>${payrollRuns.map((run) => `<div class="payslip-row"><div><strong>${escapeHtml(run.title)}</strong><small>${escapeHtml(run.employeeName)} · ${run.period} ${run.isDemo ? '· داده نمونه آموزشی' : ''}</small></div><span class="status pending">${run.status}</span><b>${run.netTotal.toLocaleString('fa-IR')} ریال</b></div>`).join('')}</div></div></section>`;
+}
 type DepreciationMethodId = 'straight-line' | 'declining' | 'sum-of-years';
 type DepreciationLine = {
   assetId: string; assetCode: string; title: string; acquisitionCost: number; depreciableBase: number;
@@ -6339,56 +6378,189 @@ function deleteEmployeeLocal(id: string): void {
   });
 }
 
-/* ------------------------- کاربران: افزودن/ویرایش ------------------------- */
+/* ------------------------- کاربران: ویرایش و حذفِ دسترسی ------------------------- */
 
-function openUserForm(userId?: string): void {
-  const editing = userId ? users.find((user) => user.id === userId) : undefined;
-  const roleOptions = roleCatalog.map((role) => `<option value="${role.id}" ${editing && editing.role === role.title ? 'selected' : ''}>${escapeHtml(role.title)}</option>`).join('');
-  openModal('user-modal', 'user-form', `<p class="eyebrow">هویت و دسترسی</p><h2>${editing ? 'ویرایش کاربر' : 'افزودن کاربر جدید'}</h2>
+/** گروهِ دسترسی فقط از طریقِ حکم تعیین می‌شود؛ این فرم فقط نامِ نمایشی و بازنشانیِ گذرواژه را می‌پذیرد */
+function openUserForm(userId: string): void {
+  const editing = users.find((user) => user.id === userId);
+  if (!editing) return;
+  const decree = decrees.find((item) => item.userId === editing.id);
+  const employee = decree ? employees.find((item) => item.id === decree.employeeId) : undefined;
+  openModal('user-modal', 'user-form', `<p class="eyebrow">هویت و دسترسی</p><h2>ویرایش کاربر «${escapeHtml(editing.username)}»</h2>
+    ${decree ? `<p class="modal-hint">این حساب به حکمِ «${escapeHtml(decree.decreeNumber)}» پرسنلِ «${escapeHtml(employee?.fullName ?? '')}» پیوند دارد؛ گروهِ دسترسی فقط از همان حکم تغییر می‌کند.</p>` : '<p class="modal-hint">این حساب به هیچ حکمِ پرسنلی پیوند ندارد. برای تعیینِ گروهِ دسترسی، در منابع انسانی حکمِ او را صادر کنید و نامِ کاربریِ همین حساب را در حکم ثبت کنید.</p>'}
     <div class="form-grid">
-      <label>نام کاربری<input name="username" required ${editing ? 'readonly' : ''} placeholder="مثلاً hesabdar2" value="${editing ? escapeHtml(editing.username) : ''}"></label>
-      <label>نام نمایشی<input name="displayName" required placeholder="مثلاً مریم احمدی" value="${editing ? escapeHtml(editing.name) : ''}"></label>
-      <label>نقش<select name="role">${roleOptions}</select></label>
-      <label>${editing ? 'گذرواژه‌ی تازه (اختیاری — برای بازنشانی)' : 'گذرواژه'}<input name="password" type="password" ${editing ? '' : 'required'} autocomplete="new-password" placeholder="حداقل ۸ کاراکتر شامل حرف و عدد"></label>
+      <label>نام نمایشی<input name="displayName" required value="${escapeHtml(editing.name)}"></label>
+      <label>گذرواژه‌ی تازه (اختیاری — برای بازنشانی)<input name="password" type="password" autocomplete="new-password" placeholder="حداقل ۸ کاراکتر شامل حرف و عدد"></label>
     </div>
-    ${editing && editing.username === 'admin' ? '<p class="modal-hint">نقش و وضعیتِ مدیرِ اصلی سیستم قابل تغییر نیست؛ فقط نام نمایشی و گذرواژه می‌تواند عوض شود.</p>' : ''}
-    <p class="modal-hint">گذرواژه باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد. گذرواژه‌ی تازه در ورودِ بعدیِ آن کاربر درخواست می‌شود.</p>
-    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="user-modal">انصراف</button><button class="primary-button" type="submit">${editing ? 'ذخیره تغییرات' : 'ایجاد کاربر'}</button></div>`);
-  document.querySelector<HTMLFormElement>('#user-form')?.addEventListener('submit', (event) => void saveUser(event, editing?.id));
+    ${editing.username === 'admin' ? '<p class="modal-hint">وضعیتِ مدیرِ اصلی سیستم قابل تغییر نیست؛ فقط نام نمایشی و گذرواژه می‌تواند عوض شود.</p>' : ''}
+    <p class="modal-hint">گروهِ دسترسیِ کاربری فقط از طریقِ ویرایشِ حکم در منابع انسانی تعیین می‌شود.</p>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="user-modal">انصراف</button><button class="primary-button" type="submit">ذخیره تغییرات</button></div>`);
+  document.querySelector<HTMLFormElement>('#user-form')?.addEventListener('submit', (event) => void saveUser(event, editing.id));
 }
 
-async function saveUser(event: SubmitEvent, editingId?: string): Promise<void> {
+async function saveUser(event: SubmitEvent, editingId: string): Promise<void> {
   event.preventDefault();
   const data = new FormData(event.currentTarget as HTMLFormElement);
-  const username = String(data.get('username') ?? '').trim();
   const displayName = String(data.get('displayName') ?? '').trim();
-  const role = String(data.get('role') ?? 'viewer');
   const password = String(data.get('password') ?? '');
-  if (!username || !displayName) { showToast('نام کاربری و نام نمایشی الزامی هستند.'); return; }
-  if (!editingId && !password) { showToast('برای کاربرِ جدید گذرواژه الزامی است.'); return; }
+  if (!displayName) { showToast('نام نمایشی الزامی است.'); return; }
   if (password) {
-    const hasLetter = /[آ-یA-Za-z]/.test(password);
-    const hasDigit = /[0-9۰-۹]/.test(password);
+    const hasLetter = /[\u0600-\u06FFA-Za-z]/.test(password);
+    const hasDigit = /[0-9\u06F0-\u06F9]/.test(password);
     if (password.length < 8 || !hasLetter || !hasDigit) { showToast('گذرواژه باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.'); return; }
   }
-  const roleTitle = roleCatalog.find((item) => item.id === role)?.title ?? role;
   document.querySelector('#user-modal')?.remove();
   if (serverSession) {
-    const body: Record<string, unknown> = editingId
-      ? { displayName, role, ...(password ? { password } : {}) }
-      : { username, displayName, role, password };
-    const result = await apiFetch(editingId ? `/api/identity/users/${encodeURIComponent(editingId)}` : '/api/identity/users', { method: editingId ? 'PATCH' : 'POST', body: JSON.stringify(body) });
-    if (!result?.ok) { await warnIfRejected(result, editingId ? 'ویرایش کاربر روی سرور انجام نشد.' : 'ایجاد کاربر روی سرور انجام نشد.'); return; }
+    const body: Record<string, unknown> = { displayName, ...(password ? { password } : {}) };
+    const result = await apiFetch(`/api/identity/users/${encodeURIComponent(editingId)}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (!result?.ok) { await warnIfRejected(result, 'ویرایش کاربر روی سرور انجام نشد.'); return; }
   }
-  if (editingId) {
-    users = users.map((user) => (user.id === editingId ? { ...user, name: displayName, role: roleTitle } : user));
-    showToast('اطلاعات کاربر به‌روزرسانی شد.');
-  } else {
-    users = [...users, { id: crypto.randomUUID(), username, name: displayName, role: roleTitle, isActive: true }];
-    showToast(`کاربر «${username}» ایجاد شد.`);
-  }
+  users = users.map((user) => (user.id === editingId ? { ...user, name: displayName } : user));
   store('erp-users', users);
   render();
+  showToast('اطلاعات کاربر به‌روزرسانی شد.');
+}
+
+/** حذفِ دسترسی از سمتِ هویت و دسترسی: پرسنل در منابع انسانی می‌ماند و فقط حکمش خالی می‌شود */
+async function deleteUserAccess(userId: string): Promise<void> {
+  const user = users.find((item) => item.id === userId);
+  if (!user) return;
+  if (user.username === 'admin') { showToast('حسابِ مدیرِ ارشد قابل حذف نیست.'); return; }
+  const decree = decrees.find((item) => item.userId === userId);
+  const employeeName = decree ? (employees.find((item) => item.id === decree.employeeId)?.fullName ?? '') : '';
+  const message = decree
+    ? `با حذفِ دسترسیِ «${user.username}»، پرسنلِ «${employeeName}» در منابع انسانی می‌ماند و فقط گروهِ دسترسیِ حکمش خالی می‌شود. ادامه می‌دهید؟`
+    : `حسابِ کاربریِ «${user.username}» حذف شود؟`;
+  if (!confirm(message)) return;
+  if (serverSession) {
+    const result = await apiFetch(`/api/identity/users/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+    if (!result?.ok) { await warnIfRejected(result, 'حذف دسترسی روی سرور انجام نشد.'); return; }
+  }
+  users = users.filter((item) => item.id !== userId);
+  if (decree) decrees = decrees.map((item) => (item.userId === userId ? { ...item, userId: undefined, username: undefined, role: undefined } : item));
+  store('erp-users', users);
+  store('erp-decrees', decrees);
+  render();
+  showToast(decree ? 'دسترسی حذف شد؛ پرسنل در فهرستِ منابع انسانی باقی ماند.' : 'حساب کاربری حذف شد.');
+}
+
+/* ------------------------- حکمِ پرسنلی: صدور، ویرایش، لغوِ دسترسی ------------------------- */
+
+function roleOptionsMarkup(selected?: string): string {
+  return `<option value="" ${!selected ? 'selected' : ''}>بدون حساب کاربری</option>${roleCatalog.map((role) => `<option value="${role.id}" ${selected === role.id ? 'selected' : ''}>${escapeHtml(role.title)}</option>`).join('')}`;
+}
+
+/** صدور/ویرایشِ حکم؛ گروهِ دسترسیِ کاربری همین‌جا تعیین می‌شود و حسابِ کاربری از همین مسیر ساخته می‌شود */
+function openDecreeForm(decreeId?: string): void {
+  if (!employees.length) { showToast('نخست باید پرسنل را در منابع انسانی تعریف کنید.'); return; }
+  const editing = decreeId ? decrees.find((item) => item.id === decreeId) : undefined;
+  const employeeOptions = employees.map((employee) => `<option value="${employee.id}" ${editing && editing.employeeId === employee.id ? 'selected' : ''}>${escapeHtml(employee.personnelCode)} — ${escapeHtml(employee.fullName)}</option>`).join('');
+  const employee = editing ? employees.find((item) => item.id === editing.employeeId) : undefined;
+  openModal('decree-modal', 'decree-form', `<p class="eyebrow">منابع انسانی</p><h2>${editing ? 'ویرایش حکم' : 'صدور حکم پرسنلی'}</h2>
+    <div class="form-grid">
+      <label>پرسنل<select name="employeeId" required>${employeeOptions}</select></label>
+      <label>شماره حکم<input name="decreeNumber" required placeholder="مثلاً HR-1405-001" value="${editing ? escapeHtml(editing.decreeNumber) : ''}"></label>
+      <label>نوع قرارداد<select name="contractType">${['دائمی', 'موقت', 'پروژه‌ای', 'کارگاهی'].map((item) => `<option ${editing && editing.contractType === item ? 'selected' : ''}>${item}</option>`).join('')}</select></label>
+      <label>تاریخ صدور<input name="issuedAt" placeholder="۱۴۰۵/۰۱/۰۱" value="${editing ? escapeHtml(editing.issuedAt ?? '') : ''}"></label>
+      <label>تاریخ شروع<input name="startsOn" placeholder="۱۴۰۵/۰۱/۰۱" value="${editing ? escapeHtml(editing.startsOn ?? '') : ''}"></label>
+      <label>تاریخ پایان (اختیاری)<input name="endsOn" placeholder="۱۴۰۵/۱۲/۲۹" value="${editing ? escapeHtml(editing.endsOn ?? '') : ''}"></label>
+      <label>عنوان شغلی<input name="jobTitle" value="${editing ? escapeHtml(editing.jobTitle) : escapeHtml(employee?.jobTitle ?? '')}"></label>
+      <label>واحد سازمانی<input name="department" value="${editing ? escapeHtml(editing.department) : escapeHtml(employee?.department ?? '')}"></label>
+      <label>حقوق پایه (ریال)<input name="baseSalary" inputmode="numeric" value="${editing ? editing.baseSalary : (employee?.baseSalary ?? 0)}"></label>
+    </div>
+    <div class="panel-heading" style="margin-top:12px"><div><h3>گروه دسترسی کاربری (اختیاری)</h3><p>اگر خالی بگذارید، این پرسنل بدونِ حسابِ کاربری ثبت می‌شود؛ بعداً می‌توانید در همین حکم دسترسی بدهید.</p></div></div>
+    <div class="form-grid">
+      <label>گروه دسترسی<select name="role">${roleOptionsMarkup(editing?.role)}</select></label>
+      <label>نام کاربری<input name="username" placeholder="مثلاً hesabdari2" value="${editing ? escapeHtml(editing.username ?? '') : ''}"></label>
+      <label>گذرواژه‌ی اولیه (فقط برای ساختِ حسابِ جدید)<input name="password" type="password" autocomplete="new-password" placeholder="حداقل ۸ کاراکتر شامل حرف و عدد"></label>
+    </div>
+    <p class="modal-hint">${editing && editing.username ? `این حکم به حسابِ کاربریِ «${escapeHtml(editing.username)}» پیوند دارد؛ گذرواژه را خالی بگذارید تا تغییری نکند.` : 'اگر نامِ کاربریِ واردشده از پیش در سامانه باشد، همان حساب به این حکم پیوند می‌خورد و گذرواژه لازم نیست؛ در غیر این صورت حسابِ جدید ساخته می‌شود که در نخستین ورود گذرواژه‌ی تازه می‌خواهد.'}</p>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="decree-modal">انصراف</button><button class="primary-button" type="submit">${editing ? 'ذخیره تغییرات' : 'صدور حکم'}</button></div>`);
+  document.querySelector<HTMLFormElement>('#decree-form')?.addEventListener('submit', (event) => void saveDecree(event, editing?.id));
+}
+
+async function saveDecree(event: SubmitEvent, editingId?: string): Promise<void> {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget as HTMLFormElement);
+  const payload: Record<string, unknown> = {
+    employeeId: String(data.get('employeeId') ?? ''),
+    decreeNumber: String(data.get('decreeNumber') ?? '').trim(),
+    contractType: String(data.get('contractType') ?? 'دائمی'),
+    issuedAt: String(data.get('issuedAt') ?? '').trim(),
+    startsOn: String(data.get('startsOn') ?? '').trim(),
+    endsOn: String(data.get('endsOn') ?? '').trim(),
+    jobTitle: String(data.get('jobTitle') ?? '').trim(),
+    department: String(data.get('department') ?? '').trim(),
+    baseSalary: Number(String(data.get('baseSalary') ?? '0').replace(/[^0-9]/g, '')) || 0,
+    role: String(data.get('role') ?? ''),
+    username: String(data.get('username') ?? '').trim().toLowerCase(),
+  };
+  const password = String(data.get('password') ?? '');
+  if (password) payload.password = password;
+  if (!payload.employeeId) { showToast('پرسنلِ حکم را انتخاب کنید.'); return; }
+  if (!payload.decreeNumber) { showToast('شماره حکم الزامی است.'); return; }
+  if (payload.role && !payload.username) { showToast('برای تعیینِ گروهِ دسترسی، نامِ کاربری الزامی است.'); return; }
+  if (password) {
+    const hasLetter = /[\u0600-\u06FFA-Za-z]/.test(password);
+    const hasDigit = /[0-9\u06F0-\u06F9]/.test(password);
+    if (password.length < 8 || !hasLetter || !hasDigit) { showToast('گذرواژه باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.'); return; }
+  }
+  document.querySelector('#decree-modal')?.remove();
+  if (serverSession) {
+    const result = await apiFetch(editingId ? `/api/hr/decree/${encodeURIComponent(editingId)}` : '/api/hr/decree', { method: editingId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    if (!result?.ok) {
+      const body = (await result?.json().catch(() => null)) as { error?: string } | null;
+      showToast(body?.error ?? (editingId ? 'ویرایش حکم روی سرور انجام نشد.' : 'صدور حکم روی سرور انجام نشد.'));
+      return;
+    }
+  }
+  await loadServerData();
+  render();
+  showToast(editingId ? 'حکم به‌روزرسانی شد.' : 'حکم صادر شد.');
+}
+
+/** لغوِ دسترسی از سمتِ حکم: حسابِ کاربری حذف می‌شود ولی پرسنل و حکم می‌مانند و فیلدهای دسترسی خالی می‌شوند */
+async function revokeDecreeAccess(decreeId: string): Promise<void> {
+  const decree = decrees.find((item) => item.id === decreeId);
+  if (!decree) return;
+  if (!decree.userId) { showToast('این حکم حسابِ کاربریِ متصل ندارد.'); return; }
+  const employee = employees.find((item) => item.id === decree.employeeId);
+  if (!confirm(`دسترسیِ «${decree.username}» لغو شود؟ پرسنلِ «${employee?.fullName ?? ''}» در فهرستِ منابع انسانی می‌ماند و فقط فیلدهای دسترسیِ حکمش خالی می‌شود.`)) return;
+  if (serverSession) {
+    const result = await apiFetch(`/api/hr/decree/${encodeURIComponent(decreeId)}/revoke`, { method: 'POST' });
+    if (!result?.ok) {
+      const body = (await result?.json().catch(() => null)) as { error?: string } | null;
+      showToast(body?.error ?? 'لغو دسترسی روی سرور انجام نشد.');
+      return;
+    }
+  }
+  decrees = decrees.map((item) => (item.id === decreeId ? { ...item, userId: undefined, username: undefined, role: undefined } : item));
+  users = users.filter((item) => item.id !== decree.userId);
+  store('erp-decrees', decrees);
+  store('erp-users', users);
+  render();
+  showToast('دسترسی لغو شد؛ پرسنل در فهرست باقی ماند.');
+}
+
+async function deleteDecreeConfirm(decreeId: string): Promise<void> {
+  const decree = decrees.find((item) => item.id === decreeId);
+  if (!decree) return;
+  if (decree.userId && !confirm(`حکمِ «${decree.decreeNumber}» حسابِ کاربریِ متصل دارد؛ با حذفِ حکم، آن دسترسی هم لغو می‌شود. پرسنل از فهرستِ منابع انسانی حذف نمی‌شود. ادامه می‌دهید؟`)) return;
+  if (!decree.userId && !confirm(`حکمِ «${decree.decreeNumber}» حذف شود؟`)) return;
+  if (serverSession) {
+    const result = await apiFetch(`/api/hr/decree/${encodeURIComponent(decreeId)}`, { method: 'DELETE' });
+    if (!result?.ok) {
+      const body = (await result?.json().catch(() => null)) as { error?: string } | null;
+      showToast(body?.error ?? 'حذف حکم روی سرور انجام نشد.');
+      return;
+    }
+  }
+  decrees = decrees.filter((item) => item.id !== decreeId);
+  if (decree.userId) users = users.filter((item) => item.id !== decree.userId);
+  store('erp-decrees', decrees);
+  store('erp-users', users);
+  render();
+  showToast('حکم حذف شد.');
 }
 
 /* ------------------------- ویرایش شرکت ------------------------- */
@@ -6839,7 +7011,7 @@ let wizardOrganization: OrganizationSummary | null = null;
 let wizardStep = 0;
 let wizardTemplateId = '';
 
-const wizardSteps = ['قالب کسب‌وکار', 'سال مالی', 'سرفصل‌های حسابداری', 'کاربران', 'پایان'];
+const wizardSteps = ['قالب کسب‌وکار', 'سال مالی', 'سرفصل‌های حسابداری', 'پایان']; // تعریفِ کاربر فقط از طریقِ حکمِ پرسنلی انجام می‌شود؛ مرحله‌ی «کاربران» حذف شد
 
 /** رفتن به شرکتِ تازه‌ساخته بدون بارگذاریِ مجدد، برای ادامه‌ی راهنما */
 function switchOrganizationForOnboarding(organization: OrganizationSummary): void {
@@ -6874,16 +7046,10 @@ function wizardMarkup(): string {
         <label class="field"><span>تاریخ پایان <i>*</i></span><input name="endsOn" required value="1405-12-29" /></label>
       </div>
       <label class="field"><span>عنوان دوره <i>*</i></span><input name="title" required value="سال مالی ${wizardOrganization?.name ?? 'جدید'}" /></label>`;
-  } else if (wizardStep === 2 && template) {
-    body = `<p class="muted">${money(template.accounts.length)} سرفصلِ پیشنهادیِ «${template.title}» در این شرکت ایجاد می‌شود. می‌توانید بعداً آن‌ها را ویرایش کنید.</p>
-      <div class="template-accounts">${template.accounts.map((account) => `<div class="template-account"><code>${account.code}</code><span>${account.title}</span></div>`).join('')}</div>`;
-  } else if (wizardStep === 3) {
-    body = `<p class="muted">همکارانتان را به این شرکت اضافه کنید. می‌توانید این مرحله را رد کنید و بعداً انجام دهید.</p>
-      <div class="field-row">
-        <label class="field"><span>نام کاربری</span><input name="username" placeholder="hesabdari" /></label>
-        <label class="field"><span>نقش در این شرکت</span><select name="role"><option value="accountant">حسابدار</option><option value="sales">فروش</option><option value="warehouse">انباردار</option><option value="viewer">مشاهده‌گر</option><option value="admin">مدیر شرکت</option></select></label>
-      </div>
-      <p class="muted">کاربر باید از پیش در سامانه تعریف شده باشد (از بخش «هویت و دسترسی»).</p>`;
+  } else if (wizardStep === 2) {
+    body = `<p class="muted">${money(template?.accounts.length ?? 0)} سرفصلِ پیشنهادیِ «${template?.title ?? ''}» در این شرکت ایجاد می‌شود. می‌توانید بعداً آن‌ها را ویرایش کنید.</p>
+      <div class="template-accounts">${(template?.accounts ?? []).map((account) => `<div class="template-account"><code>${account.code}</code><span>${account.title}</span></div>`).join('')}</div>`;
+
   } else {
     body = `<div class="wizard-summary">
         <p>شرکت <strong>${escapeHtml(wizardOrganization?.name ?? '')}</strong> با موفقیت راه‌اندازی شد.</p>
@@ -6901,7 +7067,7 @@ function wizardMarkup(): string {
     <div class="wizard-body">${body}</div>
     <div class="modal-actions">
       <button type="button" class="btn-cancel" id="wizard-back">${wizardStep === 0 ? 'انصراف' : 'مرحله‌ی قبل'}</button>
-      <button type="button" class="primary-button" id="wizard-next">${isLast ? 'پایان و ورود به شرکت' : (wizardStep === 3 ? 'ذخیره و بعدی' : 'مرحله‌ی بعد')}</button>
+      <button type="button" class="primary-button" id="wizard-next">${isLast ? 'پایان و ورود به شرکت' : 'مرحله‌ی بعد'}</button>
     </div>`;
 }
 
@@ -6960,19 +7126,7 @@ async function advanceWizard(): Promise<void> {
       store('erp-accounts', accounts);
       showToast(`${money(added.length)} سرفصل حسابداری ایجاد شد.`);
     }
-  } else if (wizardStep === 3) {
-    const username = String(data.get('username') ?? '').trim();
-    const role = String(data.get('role') ?? 'viewer');
-    if (username && wizardOrganization) {
-      const response = await apiFetch(`/api/organizations/${wizardOrganization.id}/members`, {
-        method: 'POST', body: JSON.stringify({ username, role }),
-      });
-      if (!response?.ok) {
-        const body = (await response?.json().catch(() => null)) as { error?: string } | null;
-        showToast(body?.error ?? 'افزودن کاربر ناموفق بود.'); return;
-      }
-      showToast(`کاربر «${username}» به این شرکت اضافه شد.`);
-    }
+
   } else {
     closeModal('wizard-modal');
     showToast('راه‌اندازی شرکت کامل شد.');
