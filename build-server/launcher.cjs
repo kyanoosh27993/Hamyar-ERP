@@ -1,5 +1,5 @@
 /**
- * Hamyar-ERP desktop launcher (v1.2)
+ * Hamyar-ERP desktop launcher (v0.0.1)
  * Starts the bundled ERP server and opens the default browser on Windows.
  * The `dist` folder must stay next to the EXE (UI assets are served from it).
  *
@@ -21,7 +21,7 @@ const http = require('http');
 const net = require('net');
 const path = require('path');
 
-const LAUNCHER_VERSION = '1.2.0';
+const LAUNCHER_VERSION = '0.0.1';
 
 /* ------------------------------------------------------------------ */
 /* پوشه‌ی برنامه: در بسته‌ی pkg، کنارِ خودِ exe؛ در حالتِ node، مسیرِ جاری */
