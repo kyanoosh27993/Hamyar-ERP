@@ -26,6 +26,7 @@ import {
 import { verifyExternalCredential, googleEnabled, supabaseEnabled, defaultExternalRole, autoSignupEnabled, domainAllowed } from './external-auth.js';
 import { randomBytes } from 'node:crypto';
 import { generateTotpSecret, otpauthUri, verifyTotp } from './totp.js';
+import { sendPushNotification, vapidPairFromKeys, type VapidKeyPair } from './push.js';
 import { analyzeBudget, applyActualFromAccounts, type BudgetLineInput } from './budget-engine.js';
 import { REPORT_SOURCES, runReport, type ReportDefinition } from './report-engine.js';
 import { estimateUnitCost, productionCost, type ProductionCostInput } from './manufacturing-engine.js';
@@ -757,6 +758,104 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       return;
     }
 
+    /* ---------------------- اعلان‌های سروری (Web Push) ---------------------- */
+
+    /** موضوعِ (sub) سرآیندِ VAPID؛ پیش‌فرض یک نشانیِ نمونه است و در .env تنظیم می‌شود */
+    const vapidSubject = (process.env.VAPID_SUBJECT ?? '').trim() || 'mailto:erp@avrinsegal.example';
+
+    /** کلیدهای VAPID: اولویت با .env است؛ در نبودِ آن خودِ برنامه می‌سازد و همراهِ داده نگه می‌دارد */
+    async function resolveVapidKeys(): Promise<{ vapid: VapidKeyPair; source: 'env' | 'stored' }> {
+      const envPublic = (process.env.VAPID_PUBLIC_KEY ?? '').trim();
+      const envPrivate = (process.env.VAPID_PRIVATE_KEY ?? '').trim();
+      if (envPublic && envPrivate) return { vapid: vapidPairFromKeys(envPublic, envPrivate), source: 'env' };
+      const stored = await store.ensureVapidKeys();
+      return { vapid: { publicKey: stored.publicKey, privateKeyJwk: stored.privateKeyJwk }, source: 'stored' };
+    }
+
+    /** ارسالِ یک پیامِ Push به همه‌ی مرورگرهای ثبت‌شده‌ی یک کاربر؛ اشتراک‌های مرده (۴۰۴/۴۱۰) حذف می‌شوند */
+    async function dispatchPushToUser(username: string, message: { title: string; body: string; tag?: string; url?: string }): Promise<{ sent: number; delivered: number; failed: number }> {
+      const subscriptions = await store.listPushSubscriptions(username);
+      if (!subscriptions.length) return { sent: 0, delivered: 0, failed: 0 };
+      const { vapid } = await resolveVapidKeys();
+      const payload = { title: message.title, body: message.body, tag: message.tag ?? 'hamyar-server', url: message.url ?? './' };
+      const outcomes = await Promise.all(subscriptions.map((row) => sendPushNotification({ endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth }, payload, vapid, vapidSubject)));
+      const deadEndpoints = outcomes.filter((outcome) => outcome.dead).map((outcome) => outcome.endpoint);
+      if (deadEndpoints.length) await store.prunePushSubscriptions(deadEndpoints);
+      return {
+        sent: outcomes.length,
+        delivered: outcomes.filter((outcome) => outcome.ok).length,
+        failed: outcomes.filter((outcome) => !outcome.ok).length,
+      };
+    }
+
+    /** کلیدِ عمومیِ VAPID برای کلاینت (برای pushManager.subscribe) */
+    if (path === '/api/push/config' && request.method === 'GET') {
+      const { vapid, source } = await resolveVapidKeys();
+      send(result, response({ publicKey: vapid.publicKey, subject: vapidSubject, source }));
+      return;
+    }
+
+    /** ثبت یا به‌روزرسانیِ اشتراکِ Push کاربرِ واردشده */
+    if (path === '/api/push/subscribe' && request.method === 'POST') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const input = await readJsonBody<{ endpoint?: string; keys?: { p256dh?: string; auth?: string } }>(request, result);
+      if (!input) return;
+      const endpoint = String(input.endpoint ?? '').trim();
+      const p256dh = String(input.keys?.p256dh ?? '').trim();
+      const auth = String(input.keys?.auth ?? '').trim();
+      if (!endpoint.startsWith('https://') && !endpoint.startsWith('http://')) { fail(result, 'endpoint اشتراک معتبر نیست', 400); return; }
+      if (!p256dh || !auth) { fail(result, 'کلیدهای اشتراک (p256dh و auth) لازم است', 400); return; }
+      const record = await store.savePushSubscription(payload.username, { endpoint, p256dh, auth }, {
+        organizationId: resolveOrganization(request, payload),
+        userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) || undefined,
+      });
+      await store.recordAudit({ actor: payload.username, action: 'push.subscribe', entity: 'push', entityId: record.id });
+      send(result, response({ subscribed: true, endpointCount: (await store.listPushSubscriptions(payload.username)).length }));
+      return;
+    }
+
+    /** فهرستِ اشتراک‌های Push کاربرِ فعلی (بدونِ کلیدهای محرمانه) */
+    if (path === '/api/push/subscriptions' && request.method === 'GET') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const rows = await store.listPushSubscriptions(payload.username);
+      send(result, response({
+        count: rows.length,
+        data: rows.map((row) => ({ id: row.id, endpoint: row.endpoint, organizationId: row.organizationId, createdAt: row.createdAt, updatedAt: row.updatedAt })),
+      }));
+      return;
+    }
+
+    /** حذفِ اشتراکِ Push کاربر (هنگام unsubscribe در مرورگر یا خروج) */
+    if (path === '/api/push/unsubscribe' && request.method === 'POST') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const input = await readJsonBody<{ endpoint?: string }>(request, result);
+      if (!input) return;
+      const endpoint = String(input.endpoint ?? '').trim();
+      if (!endpoint) { fail(result, 'endpoint لازم است', 400); return; }
+      const removed = await store.removePushSubscription(endpoint);
+      await store.recordAudit({ actor: payload.username, action: 'push.unsubscribe', entity: 'push', detail: removed ? 'حذف شد' : 'پیدا نشد' });
+      send(result, response({ unsubscribed: removed }));
+      return;
+    }
+
+    /** اعلانِ آزمایشیِ سروری: به همه‌ی مرورگرهای ثبت‌شده‌ی کاربرِ فعلی می‌رود */
+    if (path === '/api/push/test' && request.method === 'POST') {
+      const payload = authorize(request, result, 'events.read');
+      if (!payload) return;
+      const outcome = await dispatchPushToUser(payload.username, {
+        title: 'اعلان آزمایشیِ سروریِ همیار',
+        body: 'اگر این پیام را حتی وقتی برنامه باز نیست می‌بینید، Push سروری درست کار می‌کند.',
+        tag: 'hamyar-test',
+        url: './',
+      });
+      await store.recordAudit({ actor: payload.username, action: 'push.test', entity: 'push', detail: `${outcome.delivered} تحویل از ${outcome.sent}` });
+      send(result, response(outcome));
+      return;
+    }
+
     /* --------------------------- شرکت‌ها (چندشرکتی) --------------------------- */
 
     // شرکت‌هایی که کاربر عضو آن‌هاست
@@ -1167,6 +1266,15 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       if (!payload) return;
       const updated = await store.transitionDocument(id, { action: transition.action, to: transition.to, actor: payload.username, comment: input.comment });
       await store.recordAudit({ actor: payload.username, action: `document.${transition.action}`, entity: 'document', entityId: id, detail: `${status} ← ${transition.to}${input.comment ? ` (${input.comment})` : ''}` });
+      // اعلانِ سروری (Push) به سازنده‌ی سند هنگامِ گذر از پیش‌نویس — حتی وقتی برنامه باز نیست می‌رسد
+      if (updated && transition.to !== 'پیش‌نویس' && updated.createdBy && updated.createdBy !== payload.username) {
+        void dispatchPushToUser(updated.createdBy, {
+          title: `سند «${updated.title}» ${transition.to} شد`,
+          body: `توسط ${payload.username}؛ وضعیتِ تازه: ${transition.to}.`,
+          tag: `document-${updated.id}`,
+          url: './',
+        });
+      }
       // صدور خودکار سند حسابداری هنگام قطعی‌شدن سند
       let journal: Awaited<ReturnType<typeof store.createJournalEntry>> | undefined;
       if (transition.action === 'post' && updated) {

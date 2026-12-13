@@ -4227,6 +4227,129 @@ function updateAppBadge(count: number): void {
   }
 }
 
+/* ---------------- اعلانِ سروری (Push): اشتراک با سرویسِ Push مرورگر ---------------- */
+
+type PushUiState = 'active' | 'off' | 'unsupported' | 'no-server' | 'need-login' | 'checking';
+
+/** تبدیلِ کلیدِ عمومیِ base64url به آرایه‌ی بایت برای applicationServerKey */
+function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+  const normalized = base64.replace(/-/g, '+').replace(/_/g, '/') + padding;
+  const raw = atob(normalized);
+  const output = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let index = 0; index < raw.length; index += 1) output[index] = raw.charCodeAt(index);
+  return output;
+}
+
+/** ثبت‌نامِ کارگر سرویس در صورت نبود و برگرداندنِ آن */
+async function serviceWorkerReady(): Promise<ServiceWorkerRegistration | null> {
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    return await navigator.serviceWorker.ready;
+  } catch {
+    return null;
+  }
+}
+
+/** وضعیتِ Push سروری برای نمایش در پنلِ تنظیمات */
+async function detectPushState(): Promise<PushUiState> {
+  if (!session) return 'need-login';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
+  const registration = await serviceWorkerReady();
+  if (!registration || !('pushManager' in registration)) return 'unsupported';
+  try {
+    const configResponse = await apiFetch('/api/push/config');
+    if (!configResponse || !configResponse.ok) return 'no-server';
+    const config = (await configResponse.json()) as { publicKey?: string };
+    if (!config?.publicKey) return 'no-server';
+    const subscription = await registration.pushManager.getSubscription();
+    return subscription ? 'active' : 'off';
+  } catch {
+    return 'no-server';
+  }
+}
+
+/**
+ * فعال‌سازیِ Push سروری: دریافتِ کلیدِ عمومیِ VAPID از سرور، اشتراک در
+ * pushManager و ثبتِ اشتراک در سرور. بی‌صدا شکست می‌خورد تا هرگز مزاحم نشود.
+ */
+async function enableServerPush(): Promise<PushUiState> {
+  if (!session) return 'need-login';
+  const registration = await serviceWorkerReady();
+  if (!registration || !('pushManager' in registration)) return 'unsupported';
+  try {
+    const configResponse = await apiFetch('/api/push/config');
+    if (!configResponse || !configResponse.ok) return 'no-server';
+    const config = (await configResponse.json()) as { publicKey?: string };
+    if (!config?.publicKey) return 'no-server';
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+      });
+    }
+    const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return 'unsupported';
+    const response = await apiFetch('/api/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } }),
+    });
+    return response && response.ok ? 'active' : 'no-server';
+  } catch {
+    return 'no-server';
+  }
+}
+
+/** خاموش‌کردنِ Push سروری: unsubscribe در مرورگر + حذف از سرور */
+async function disableServerPush(): Promise<void> {
+  try {
+    const registration = await serviceWorkerReady();
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription) {
+      const endpoint = subscription.endpoint;
+      await subscription.unsubscribe();
+      await apiFetch('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) });
+    }
+  } catch {
+    /* خاموش‌کردن هرگز نباید خطا نشان دهد */
+  }
+}
+
+/** به‌روزرسانیِ بخشِ Push سروری در پنجره‌ی اعلان‌ها (پس از هر باز شدن) */
+async function refreshPushUI(): Promise<void> {
+  const chip = document.querySelector('#push-state-chip');
+  const hint = document.querySelector('#push-hint');
+  const enableButton = document.querySelector<HTMLButtonElement>('#push-enable');
+  const disableButton = document.querySelector<HTMLButtonElement>('#push-disable');
+  if (!chip || !hint) return;
+  chip.textContent = 'در حال بررسی…';
+  const state = await detectPushState();
+  const chipContent = (label: string, className: string) => { chip.textContent = label; chip.className = `notif-chip ${className}`; };
+  const hintFor: Record<PushUiState, string> = {
+    active: 'اشتراک این مرورگر در سرور ثبت شده است؛ پیام‌های سرور (تأیید اسناد و…) حتی وقتی برنامه بسته است می‌رسند.',
+    off: 'برای دریافتِ پیام‌های سرور روی این دستگاه، اشتراکِ Push را فعال کنید.',
+    unsupported: 'مرورگر شما از Push سروری پشتیبانی نمی‌کند (یا مجوزِ اعلان داده نشده)؛ اعلان‌های محلی همچنان کار می‌کنند.',
+    'no-server': 'سرور در دسترس نیست یا Push سروری را فعال نکرده است؛ اعلان‌های محلی همچنان کار می‌کنند.',
+    'need-login': 'برای ثبتِ اشتراکِ Push ابتدا وارد حساب خود شوید.',
+    checking: 'در حال بررسی…',
+  };
+  hint.textContent = hintFor[state];
+  if (state === 'active') {
+    chipContent('فعال', 'ok');
+    if (enableButton) enableButton.hidden = true;
+    if (disableButton) disableButton.hidden = false;
+  } else if (state === 'off') {
+    chipContent('خاموش', '');
+    if (enableButton) enableButton.hidden = false;
+    if (disableButton) disableButton.hidden = true;
+  } else {
+    chipContent(state === 'unsupported' ? 'پشتیبانی نمی‌شود' : state === 'no-server' ? 'سرور در دسترس نیست' : 'نیاز به ورود', 'blocked');
+    if (enableButton) enableButton.hidden = true;
+    if (disableButton) disableButton.hidden = true;
+  }
+}
+
 /**
  * تحویلِ اعلان‌های تازه: از منبعِ واحدِ حقیقت می‌خواند، بر اساس تنظیماتِ دسته‌ها
  * فیلتر می‌کند، تکراری‌های بازه‌ی TTL را حذف می‌کند و موارد تازه را نمایش می‌دهد.
@@ -4301,6 +4424,15 @@ function notificationSettingsMarkup(): string {
     <label class="notif-interval">فاصله‌ی بررسی
       <select id="notif-interval">${NOTIFICATION_INTERVALS.map((minutes) => `<option value="${minutes}" ${minutes === settings.intervalMinutes ? 'selected' : ''}>هر ${minutes.toLocaleString('fa-IR')} دقیقه</option>`).join('')}</select>
     </label>
+    <div class="notif-push" id="notif-push">
+      <div class="notif-push-head"><h4>اعلانِ سروری (Push)</h4><span class="notif-chip" id="push-state-chip">در حال بررسی…</span></div>
+      <p class="modal-hint" id="push-hint">بررسی وضعیتِ Push سروری…</p>
+      <div class="notif-actions">
+        <button type="button" class="primary-button" id="push-enable" hidden>فعال‌سازیِ Push سروری</button>
+        <button type="button" class="btn-cancel" id="push-disable" hidden>غیرفعال‌سازی</button>
+        <button type="button" class="btn-cancel" id="push-test">پیامِ آزمایشیِ سرور</button>
+      </div>
+    </div>
     <div class="notif-actions"><button type="button" class="btn-cancel" id="test-notification">اعلان آزمایشی</button></div>
     <p class="modal-hint">تغییرات بلافاصله ذخیره می‌شود؛ هر موردِ مهم حداکثر یک‌بار در هر ۶ ساعت اعلان می‌شود تا مزاحم نشود.</p>
   </div>`;
@@ -4343,6 +4475,30 @@ function wireNotificationSettingsUI(): void {
     restartNotificationScheduler();
     showToast('فاصله‌ی بررسی اعلان‌ها به‌روزرسانی شد.');
   });
+  document.querySelector<HTMLButtonElement>('#push-enable')?.addEventListener('click', () => {
+    void enableServerPush().then((state) => {
+      if (state === 'active') showToast('اشتراکِ Push سروری ثبت شد؛ از این پس پیام‌های سرور هم می‌رسند.');
+      else showToast('فعال‌سازیِ Push سروری ممکن نشد؛ اعلان‌های محلی همچنان کار می‌کنند.');
+      void refreshPushUI();
+    });
+  });
+  document.querySelector<HTMLButtonElement>('#push-disable')?.addEventListener('click', () => {
+    void disableServerPush().then(() => {
+      showToast('Push سروری خاموش شد.');
+      void refreshPushUI();
+    });
+  });
+  document.querySelector<HTMLButtonElement>('#push-test')?.addEventListener('click', () => {
+    void apiFetch('/api/push/test', { method: 'POST' })
+      .then((response) => (response?.ok ? Promise.resolve(response.json()) : undefined))
+      .then((outcome) => {
+        const counts = (outcome ?? {}) as { sent?: number; delivered?: number };
+        if (!outcome) showToast('سرور در دسترس نیست؛ پیامِ آزمایشی ارسال نشد.');
+        else showToast(counts.delivered && counts.delivered > 0 ? `پیامِ آزمایشی برای ${counts.delivered} مرورگر ارسال شد.` : 'پیام فرستاده شد ولی تحویل داده نشد؛ اشتراکِ معتبرِ مرورگر ثبت کنید.');
+      })
+      .catch(() => undefined);
+  });
+  void refreshPushUI();
 }
 
 /** فعال‌سازیِ اعلان‌ها: درخواستِ مجوز، ذخیره‌ی تنظیم و بازخوردِ فوری */
@@ -4354,6 +4510,10 @@ async function enableBrowserNotifications(): Promise<void> {
     writeNotificationSettings(settings);
     restartNotificationScheduler();
     showToast('اعلان‌های مرورگر فعال شد.');
+    // ثبتِ خودکارِ اشتراکِ Push سروری — بی‌صدا؛ اگر مرورگر/سرور پشتیبانی نکنند چیزی نشان داده نمی‌شود
+    void enableServerPush().then((pushState) => {
+      if (pushState === 'active') showToast('اشتراکِ Push سروری هم ثبت شد.');
+    });
     void deliverSystemNotifications();
     closeModal('notifications-modal');
     openNotifications(); // بازگشایی برای نمایشِ تنظیماتِ کامل

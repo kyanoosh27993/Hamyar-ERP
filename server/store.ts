@@ -5,6 +5,7 @@ import { hashPassword, type RoleId } from './auth.js';
 import { balanceSheet, currency, generalLedger, profitLoss, subsidiaryLedger, type LedgerLine } from './accounting-engine.js';
 import { fifoIssueCost, reconcileBank, wacCosting, type BankLedgerLine, type BankStatementRow, type StockMovement as OpsStockMovement } from './operations-engine.js';
 import { calculatePayroll, summarizePayroll, type PayrollInput, type PayrollResult } from './payroll-engine.js';
+import { generateVapidKeys, type VapidPrivateKeyJwk } from './push.js';
 
 /**
  * لایه‌ی ذخیره‌سازی پیش‌فرضِ سرور: یک فایل JSON در پوشه‌ی `.data`.
@@ -246,6 +247,10 @@ export type Database = {
   workspaces: WorkspaceRecord[];
   /** چیدمانِ شخصیِ داشبوردِ مدیریتی: هر کاربر شاخص‌های خودش را برمی‌گزیند و مرتب می‌کند */
   dashboardLayouts: DashboardLayoutRecord[];
+  /** اشتراک‌های اعلانِ سروری (Push) هر کاربر برای ارسال پیام از سرور */
+  pushSubscriptions: PushSubscriptionRecord[];
+  /** کلیدهای VAPID برای اعلانِ سروری؛ خودِ برنامه می‌سازد مگر اپراتور از .env داده باشد */
+  vapidKeys?: VapidPrivateKeyJwk;
   /** کلیدِ امضای توکن (فقط وقتی اپراتور JWT_SECRET را تنظیم نکرده باشد)؛ همراهِ داده و پشتیبان‌ها می‌ماند */
   jwtSecret?: string;
 };
@@ -259,6 +264,20 @@ export type DashboardLayoutRecord = {
   widgets: string[];
   updatedAt: string;
   updatedBy?: string;
+};
+
+/** اشتراکِ اعلانِ سروریِ یک مرورگرِ یک کاربر (خروجیِ pushManager.subscribe) */
+export type PushSubscriptionRecord = {
+  /** هشِ endpoint؛ همیشه یکتا برای هر مرورگر */
+  id: string;
+  userId: string;
+  organizationId?: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent?: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type WorkspaceRecord = {
@@ -315,7 +334,7 @@ export type RecurringEntry = {
 const dataDirectory = resolve(process.cwd(), process.env.DATA_DIR ?? '.data');
 const dataFile = join(dataDirectory, 'store.json');
 
-const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [] });
+const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [], pushSubscriptions: [] });
 
 let cache: Database | null = null;
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -398,6 +417,8 @@ function load(): Database {
         taxSubmissions: parsed.taxSubmissions ?? base.taxSubmissions,
         workspaces: parsed.workspaces ?? base.workspaces,
         dashboardLayouts: parsed.dashboardLayouts ?? base.dashboardLayouts,
+        pushSubscriptions: parsed.pushSubscriptions ?? base.pushSubscriptions,
+        vapidKeys: parsed.vapidKeys,
         jwtSecret: parsed.jwtSecret ?? base.jwtSecret,
       };
       cache = database;
@@ -1016,6 +1037,74 @@ export async function resetDashboardLayout(organizationId: string, userId: strin
     if (index < 0) return false;
     database.dashboardLayouts.splice(index, 1);
     return true;
+  });
+}
+
+/* --------------------------- اعلان‌های سروری (Push) --------------------------- */
+
+const pushSubscriptionId = (endpoint: string): string => createHash('sha256').update(endpoint).digest('base64url').slice(0, 32);
+
+/** کلیدهای VAPID موجود را برمی‌گرداند؛ اگر نباشد یک جفتِ تازه می‌سازد و همراهِ داده ذخیره می‌کند */
+export async function ensureVapidKeys(): Promise<{ publicKey: string; privateKeyJwk: VapidPrivateKeyJwk; generated: boolean }> {
+  const existing = load().vapidKeys;
+  if (existing) return { publicKey: Buffer.concat([Buffer.from([0x04]), Buffer.from(existing.x, 'base64url'), Buffer.from(existing.y, 'base64url')]).toString('base64url'), privateKeyJwk: existing, generated: false };
+  const keys = generateVapidKeys();
+  const stored = await commit((database) => {
+    if (database.vapidKeys) return database.vapidKeys;
+    database.vapidKeys = keys.privateKeyJwk;
+    return keys.privateKeyJwk;
+  });
+  return { publicKey: keys.publicKey, privateKeyJwk: stored, generated: true };
+}
+
+/** ذخیره یا به‌روزرسانیِ اشتراکِ Push یک کاربر (بر پایه‌ی endpoint که یکتاست) */
+export async function savePushSubscription(userId: string, subscription: { endpoint: string; p256dh: string; auth: string }, options: { organizationId?: string; userAgent?: string } = {}): Promise<PushSubscriptionRecord> {
+  return commit((database) => {
+    const now = new Date().toISOString();
+    const record: PushSubscriptionRecord = {
+      id: pushSubscriptionId(subscription.endpoint),
+      userId,
+      organizationId: options.organizationId,
+      endpoint: subscription.endpoint,
+      p256dh: subscription.p256dh,
+      auth: subscription.auth,
+      userAgent: options.userAgent,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const index = database.pushSubscriptions.findIndex((row) => row.id === record.id);
+    if (index >= 0) record.createdAt = database.pushSubscriptions[index].createdAt;
+    if (index >= 0) database.pushSubscriptions[index] = record;
+    else database.pushSubscriptions.push(record);
+    return record;
+  });
+}
+
+/** فهرستِ اشتراک‌های Push (یک کاربر یا همه) */
+export async function listPushSubscriptions(userId?: string): Promise<PushSubscriptionRecord[]> {
+  const rows = [...load().pushSubscriptions];
+  return userId ? rows.filter((row) => row.userId === userId) : rows;
+}
+
+/** حذفِ یک اشتراک با endpoint؛ true یعنی واقعاً حذف شد */
+export async function removePushSubscription(endpoint: string): Promise<boolean> {
+  return commit((database) => {
+    const id = pushSubscriptionId(endpoint);
+    const index = database.pushSubscriptions.findIndex((row) => row.id === id);
+    if (index < 0) return false;
+    database.pushSubscriptions.splice(index, 1);
+    return true;
+  });
+}
+
+/** حذفِ گروهیِ اشتراک‌های مرده پس از تلاشِ ارسال */
+export async function prunePushSubscriptions(endpoints: string[]): Promise<number> {
+  if (!endpoints.length) return 0;
+  const ids = new Set(endpoints.map(pushSubscriptionId));
+  return commit((database) => {
+    const before = database.pushSubscriptions.length;
+    database.pushSubscriptions = database.pushSubscriptions.filter((row) => !ids.has(row.id));
+    return before - database.pushSubscriptions.length;
   });
 }
 
