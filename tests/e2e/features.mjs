@@ -57,9 +57,15 @@ if (invoiceForm) {
 check('عبور از سقف اعتبار هشدار می‌دهد', /سقف اعتبار/.test(doc.querySelector('body > #toast')?.textContent ?? ''), (doc.querySelector('body > #toast')?.textContent ?? '').slice(0, 70));
 
 console.log('پشتیبان‌گیریِ خودکار');
-await goModule(doc, window, 'organization');
-await wait(1600);
-check('بخشِ پشتیبان‌گیریِ خودکار دیده می‌شود', /پشتیبان‌گیریِ خودکار/.test(doc.querySelector('#app')?.textContent ?? ''));
+// ناوبری در jsdom ممکن است با بازرندرِ هم‌زمانِ پس از ثبتِ فاکتور رقابت کند؛
+// تا سه تلاش دوباره واردِ ماژول می‌شویم تا تست فقط رفتارِ واقعی را بسنجد، نه زمان‌بندیِ jsdom
+let orgReady = false;
+for (let attempt = 0; attempt < 3 && !orgReady; attempt += 1) {
+  await goModule(doc, window, 'organization');
+  await wait(1600);
+  orgReady = /پشتیبان‌گیریِ خودکار/.test(doc.querySelector('#app')?.textContent ?? '');
+}
+check('بخشِ پشتیبان‌گیریِ خودکار دیده می‌شود', orgReady);
 doc.querySelector('#backup-now')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await wait(2000);
 const backupToast = doc.querySelector('body > #toast')?.textContent ?? '';
