@@ -6,8 +6,10 @@ import { defineConfig } from 'vite';
  * برای استقرار روی مسیر ثابت، BASE_PATH را تنظیم کنید.
  */
 const base = process.env.BASE_PATH ?? './';
-/** در توسعه، درخواست‌های /api به backend محلی پروکسی می‌شوند تا نیازی به CORS نباشد. */
-const apiTarget = process.env.API_TARGET ?? 'http://localhost:4000';
+/** در توسعه، درخواست‌های /api به backend محلی پروکسی می‌شوند تا نیازی به CORS نباشد.
+ *  پیش‌فرض 8080 است؛ همان پیش‌فرضِ رسمیِ server/index.ts — تا حالتِ توسعه هم
+ *  با بقیه‌ی سیستم (.env.example، داکر، بسته‌ی ویندوز) یک پورتِ واحد داشته باشد. */
+const apiTarget = process.env.API_TARGET ?? 'http://localhost:8080';
 
 export default defineConfig({
   base,

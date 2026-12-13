@@ -6,7 +6,7 @@ title Hamyar-ERP Diagnostics
 cd /d "%~dp0"
 echo.
 echo ============================================================
-echo   Hamyar-ERP - Diagnostic tool (v1.1.1)
+echo   Hamyar-ERP - Diagnostic tool (v1.2.0)
 echo ============================================================
 echo.
 echo This tool checks:

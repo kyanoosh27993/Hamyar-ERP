@@ -192,8 +192,14 @@ async function readJsonBody<T>(request: IncomingMessage, result: ServerResponse)
  * سرویس عوض شده است (میزبانیِ موقت، چند نمونه، راه‌اندازیِ دوباره) یا نه؛
  * در غیر این صورت یک خطای ۴۰۱ ساده هیچ توضیحی به همراه ندارد.
  */
-/** نسخه‌ی برنامه از package.json — در /api/health برای مانیتورینگ منتشر می‌شود */
+/* منبعِ واحدِ حقیقتِ نسخه: نخست فایلِ VERSION کنارِ برنامه (بسته‌ی ویندوز؛ همان
+   فایلی که لانچر می‌خواند تا بنر، diagnose و /api/health همیشه هم‌نسخه باشند)،
+   سپس package.json (اجرای از سورس)، وگرنه 0.0.0 */
 const appVersion: string = (() => {
+  try {
+    const v = readFileSync(resolve(process.cwd(), 'VERSION'), 'utf8').trim();
+    if (/^\d+\.\d+\.\d+$/.test(v)) return v;
+  } catch { /* فایلِ VERSION کنارِ برنامه نیست (اجرای از سورس) */ }
   try {
     const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as { version?: string };
     return pkg.version ?? '0.0.0';

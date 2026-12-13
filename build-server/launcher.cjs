@@ -21,7 +21,7 @@ const http = require('http');
 const net = require('net');
 const path = require('path');
 
-const LAUNCHER_VERSION = '1.2';
+const LAUNCHER_VERSION = '1.2.0';
 
 /* ------------------------------------------------------------------ */
 /* پوشه‌ی برنامه: در بسته‌ی pkg، کنارِ خودِ exe؛ در حالتِ node، مسیرِ جاری */
@@ -66,6 +66,20 @@ dbg(`=== Hamyar-ERP launcher v${LAUNCHER_VERSION} start — pid=${process.pid} =
 dbg(`platform=${process.platform} node=${process.version} appDir=${appDir}`);
 dbg(`argv=${JSON.stringify(process.argv)}`);
 dbg(`logFile=${logFilePath}`);
+
+/* ------------------------------------------------------------------------- */
+/* نسخه‌ی برنامه — منبعِ واحدِ حقیقت: فایلِ VERSION کنارِ exe که اسکریپتِ ساخت  */
+/* از package.json می‌نویسد؛ در حالتِ اجرا با node از LAUNCHER_VERSION استفاده */
+/* می‌شود تا نسخه‌ی لانچر و بسته هرگز ناهماهنگ نشوند (قانونِ یکپارچگیِ نسخه).   */
+/* ------------------------------------------------------------------------- */
+const APP_VERSION = (() => {
+  try {
+    const raw = fs.readFileSync(path.join(appDir, 'VERSION'), 'utf8').trim();
+    if (/^\d+\.\d+\.\d+$/.test(raw)) { dbg(`APP_VERSION=${raw} (source: VERSION file)`); return raw; }
+    dbg(`VERSION file content invalid (${JSON.stringify(raw)}) — falling back to ${LAUNCHER_VERSION}`);
+  } catch (error) { dbg(`APP_VERSION=${LAUNCHER_VERSION} (source: launcher default — VERSION file not present in node mode)`); }
+  return LAUNCHER_VERSION;
+})();
 
 /* همه‌ی خروجیِ stdout/stderr (از جمله لاگ‌های خودِ سرور) به فایل هم می‌رود */
 (function teeOutputs() {
@@ -200,7 +214,7 @@ function showBanner() {
   dbg('READY — health check passed; showing banner');
   out('');
   out('========================================');
-  out('  Hamyar-ERP v1.1.1  (Hamyar / AvrinSegal)');
+  out('  Hamyar-ERP v' + APP_VERSION + '  (Hamyar / AvrinSegal)');
   out('  READY at: ' + localhostUrl);
   out('  (if the browser did not open, copy this address into your browser)');
   out('  close this window to stop the server');
@@ -301,7 +315,7 @@ function runDiagnose() {
 
   en('Hamyar-ERP diagnostic report');
   en('generated: ' + new Date().toISOString());
-  en('launcher version: ' + LAUNCHER_VERSION + ' | node: ' + process.version + ' | platform: ' + process.platform);
+  en('launcher version: ' + LAUNCHER_VERSION + ' | app version: ' + APP_VERSION + ' | node: ' + process.version + ' | platform: ' + process.platform);
   en('exe path: ' + process.execPath);
   en('app dir: ' + appDir);
   dbg(`diagnose: exePath=${process.execPath} appDir=${appDir}`);

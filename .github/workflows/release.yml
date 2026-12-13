@@ -41,6 +41,9 @@ jobs:
         shell: pwsh
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          # نسخه‌ی برنامه فقط از package.json خوانده می‌شود (منبعِ واحدِ حقیقت) تا
+          # نسخه‌ی داخلِ بسته (README، فایلِ VERSION، بنرِ لانچر) همیشه با تگ/ریلیز یکی باشد.
+          $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
           $dir = "pkg-out/Hamyar-ERP-$tag"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Copy-Item build-server/HamyarERP.exe "$dir/HamyarERP.exe"
@@ -50,8 +53,8 @@ jobs:
           # diagnostic tools (ASCII console output + full Persian report in logs\diagnose-report.txt)
           Copy-Item scripts/windows/DIAGNOSE.bat "$dir/DIAGNOSE.bat"
           Copy-Item scripts/windows/تشخیص-مشکل.bat "$dir/تشخیص-مشکل.bat"
-          @'
-          Hamyar-ERP - portable Windows build (v1.1.1)
+          @"
+          Hamyar-ERP - portable Windows build (v$pkgVer)
           ==============================================
           How to run:
             1) Keep HamyarERP.exe and the dist folder side by side.
@@ -64,7 +67,7 @@ jobs:
                "Organization & company structure -> Backup & restore" for backups.
             6) To change the port: copy .env.example to .env and set PORT=xxxx
 
-          Diagnostics / troubleshooting (v1.1.1):
+          Diagnostics / troubleshooting (v$pkgVer):
             - Every run writes a detailed log to logs\launcher-debug.log.
             - If something fails, run DIAGNOSE.bat next to the exe;
               it creates logs\diagnose-report.txt (with Persian explanations)
@@ -74,7 +77,8 @@ jobs:
               UTF-8 log files instead.
           Builder: kianooshQavidel - github.com/kyanoosh27993
           License: MIT
-          '@ | Set-Content -Path "$dir/README.txt" -Encoding UTF8
+          "@ | Set-Content -Path "$dir/README.txt" -Encoding UTF8
+          Set-Content -Path "$dir/VERSION" -Value $pkgVer -Encoding Ascii
           Compress-Archive -Path "$dir" -DestinationPath "pkg-out/Hamyar-ERP-$tag-win64.zip"
 
       - name: Upload artifact (branch builds)
