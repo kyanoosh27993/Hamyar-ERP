@@ -1,9 +1,10 @@
 name: Build & Release (Windows)
 
+# توجه: تریگرِ خودکارِ تگ حذف شد تا بسته‌ای که به Release پیوست می‌شود دقیقاً
+# همان بسته‌ای باشد که پیش از انتشار تست شده است. ساختِ دستی با workflow_dispatch.
 on:
   push:
     branches: [master]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -45,17 +46,32 @@ jobs:
           Copy-Item build-server/HamyarERP.exe "$dir/HamyarERP.exe"
           Copy-Item -Recurse -Force dist "$dir/dist"
           Copy-Item LICENSE "$dir/LICENSE"
+          Copy-Item .env.example "$dir/.env.example"
+          # diagnostic tools (ASCII console output + full Persian report in logs\diagnose-report.txt)
+          Copy-Item scripts/windows/DIAGNOSE.bat "$dir/DIAGNOSE.bat"
+          Copy-Item scripts/windows/تشخیص-مشکل.bat "$dir/تشخیص-مشکل.bat"
           @'
-          Hamyar-ERP - portable Windows build
-          ===================================
+          Hamyar-ERP - portable Windows build (v1.1.1)
+          ==============================================
           How to run:
             1) Keep HamyarERP.exe and the dist folder side by side.
             2) Double-click HamyarERP.exe; the app opens at http://localhost:8080
                and the browser starts automatically.
+               If the browser does not open by itself, open http://localhost:8080 manually.
             3) SmartScreen warning on first run: More info -> Run anyway.
             4) Default login: admin / admin123 - change it right after the first sign-in.
             5) Data lives in the .data folder next to the app; use
                "Organization & company structure -> Backup & restore" for backups.
+            6) To change the port: copy .env.example to .env and set PORT=xxxx
+
+          Diagnostics / troubleshooting (v1.1.1):
+            - Every run writes a detailed log to logs\launcher-debug.log.
+            - If something fails, run DIAGNOSE.bat next to the exe;
+              it creates logs\diagnose-report.txt (with Persian explanations)
+              and opens it in Notepad.
+            - The console window prints English text only so it renders
+              correctly in every CMD font; Persian explanations live in the
+              UTF-8 log files instead.
           Builder: kianooshQavidel - github.com/kyanoosh27993
           License: MIT
           '@ | Set-Content -Path "$dir/README.txt" -Encoding UTF8
