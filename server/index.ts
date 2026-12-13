@@ -42,7 +42,7 @@ import { calculatePayroll } from './payroll-engine.js';
 import { seedDatabase } from './seed.js';
 import { createAccount, createFixedAsset, createJournal, createPayroll, createProductionOrder, createPurchaseOrder, createSalesInvoice, createTreasury, deleteAccount, insertEvent, listAccountBalances, listAccounts, listEmployees, listEvents as listEventsFromDatabase, listFixedAssets, listInventory, listProductionOrders, listPurchaseOrders, listSalesInvoices, listTreasury } from './database.js';
 
-const port = Number(process.env.PORT ?? 4000);
+const port = Number(process.env.PORT ?? 8080); // پیش‌فرضِ رسمی ۸۰۸۰؛ هماهنگ با .env.example، داکر و راه‌اندازِ ویندوز
 /** مبدأهای مجاز برای CORS؛ مقدار پیش‌فرض «*» است چون احراز هویت بر پایه‌ی توکن است نه کوکی. */
 /* ------------------------------ امنیت پایه ------------------------------ */
 
@@ -2055,6 +2055,14 @@ const start = async (): Promise<void> => {
       console.error(`Database initialization failed: ${(error as Error).message}`);
     }
   }
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(`پورتِ ${port} هم‌اکنون در اختیارِ برنامه‌ی دیگری است. برنامه‌ی دیگر را ببندید یا در فایل .env مقدارِ PORT را تغییر دهید.`);
+    } else {
+      console.error(`اجرای سرور روی پورتِ ${port} ناموفق بود: ${(error as Error).message}`);
+    }
+    process.exit(1);
+  });
   server.listen(port, '0.0.0.0', () => console.log(`ERP web server listening on http://0.0.0.0:${port}${serveStatic ? ' (serving dist + API)' : ' (API only)'} — storage: ${usingDatabase ? 'postgresql' : 'file'}`));
 // پشتیبان‌گیریِ خودکار (در صورت تنظیم در .env)
 startAutoBackup();

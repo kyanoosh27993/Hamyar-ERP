@@ -53,8 +53,8 @@ node scripts/serve-static.mjs dist-demo 8081 # سپس http://localhost:8081
 ## روش ۲ — انتشار کد روی GitHub
 
 ```bash
-git clone https://github.com/h03einsedaqat/erpv2.git
-cd erpv2
+git clone https://github.com/kyanoosh27993/Hamyar-ERP.git
+cd Hamyar-ERP
 
 git checkout -b my-feature        # شاخه‌ی کاری خودتان
 # … تغییرات …
@@ -90,8 +90,8 @@ npm run package:win        # خروجی: dist-win/همیار/
 نسخه‌ی نمایشی سرور ندارد؛ برای استفاده‌ی واقعیِ تیم، برنامه را روی سرور اجرا کنید:
 
 ```bash
-git clone https://github.com/h03einsedaqat/erpv2.git
-cd erpv2
+git clone https://github.com/kyanoosh27993/Hamyar-ERP.git
+cd Hamyar-ERP
 npm install
 cp .env.example .env       # سپس PORT، JWT_SECRET و CORS_ORIGIN را تنظیم کنید
 npm start                  # http://localhost:8080
