@@ -40,7 +40,7 @@ import { runMigrations } from './migrations.js';
 import { buildJournal, isPostingSource, sourceByModule, vatOf } from './accounting-engine.js';
 import { calculatePayroll } from './payroll-engine.js';
 import { seedDatabase } from './seed.js';
-import { createAccount, createFixedAsset, createJournal, createPayroll, createProductionOrder, createPurchaseOrder, createSalesInvoice, createTreasury, deleteAccount, insertEvent, listAccountBalances, listAccounts, listEmployees, listEvents as listEventsFromDatabase, listFixedAssets, listInventory, listProductionOrders, listPurchaseOrders, listSalesInvoices, listTreasury } from './database.js';
+import { createAccount, createFixedAsset, createJournal, createPayroll, createProductionOrder, createPurchaseOrder, createSalesInvoice, createTreasury, deleteAccount, insertEvent, listAccountBalances, listAccounts, listEmployees, listEvents as listEventsFromDatabase, listFixedAssets, listInventory, listProductionOrders, listPurchaseOrders, listSalesInvoices, listTreasury, pool } from './database.js';
 
 const port = Number(process.env.PORT ?? 8080); // پیش‌فرضِ رسمی ۸۰۸۰؛ هماهنگ با .env.example، داکر و راه‌اندازِ ویندوز
 /** مبدأهای مجاز برای CORS؛ مقدار پیش‌فرض «*» است چون احراز هویت بر پایه‌ی توکن است نه کوکی. */
@@ -565,7 +565,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       await store.setUserLastLogin(user.id);
       await store.recordAudit({ actor: user.username, action: 'login.google', entity: 'user', entityId: user.id }).catch(() => undefined);
       send(result, sessionResponse(request, {
-        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
+        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled), mustChangePassword: Boolean(user.mustChangePassword) },
         token, refreshToken,
       }, token));
       return;
@@ -618,7 +618,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       await store.setUserLastLogin(user.id);
       await store.recordAudit({ actor: user.username, action: 'login', entity: 'user', entityId: user.id });
       send(result, sessionResponse(request, {
-        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
+        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled), mustChangePassword: Boolean(user.mustChangePassword) },
         token, refreshToken,
       }, token));
       return;
@@ -671,7 +671,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
           await store.recordAudit({ actor: claims.username, action: 'session_restored', entity: 'session', detail: 'نشست پس از پاک شدنِ پایگاه داده بازیابی شد' });
           const restoredAccess = signToken(fresh, ACCESS_TTL_SECONDS);
           send(result, sessionResponse(request, {
-            user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
+            user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled), mustChangePassword: Boolean(user.mustChangePassword) },
             token: restoredAccess,
             refreshToken: restoredToken,
           }, restoredAccess));
@@ -683,7 +683,7 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       await store.persistRefreshTokens();
       const rotatedAccess = signToken(fresh, ACCESS_TTL_SECONDS);
       send(result, sessionResponse(request, {
-        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled) },
+        user: { id: user.id, username: user.username, name: user.displayName, role: roleTitle(user.role), roleId: user.role, permissions: permissionsOf(user.role), organization: organizationName, twoFactorEnabled: Boolean(user.twoFactorEnabled), mustChangePassword: Boolean(user.mustChangePassword) },
         token: rotatedAccess,
         refreshToken: rotation.token,
       }, rotatedAccess));
@@ -706,7 +706,8 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
     if (path === '/api/me' && request.method === 'GET') {
       const payload = authenticate(request);
       if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
-      send(result, response({ user: { id: payload.sub, username: payload.username, name: payload.displayName, role: roleTitle(payload.role), roleId: payload.role, permissions: permissionsOf(payload.role), organization: organizationName, twoFactorEnabled: store.twoFactorStatusOf(payload.sub) }, expiresAt: new Date(payload.exp * 1000).toISOString() }));
+      const me = await store.findUserById(payload.sub);
+      send(result, response({ user: { id: payload.sub, username: payload.username, name: payload.displayName, role: roleTitle(payload.role), roleId: payload.role, permissions: permissionsOf(payload.role), organization: organizationName, twoFactorEnabled: store.twoFactorStatusOf(payload.sub), mustChangePassword: Boolean(me?.mustChangePassword) }, expiresAt: new Date(payload.exp * 1000).toISOString() }));
       return;
     }
 
@@ -948,6 +949,23 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       return;
     }
 
+
+    /* ---------------------- تغییرِ گذرواژه (خودِ کاربر) ---------------------- */
+
+    if (path === '/api/auth/change-password' && request.method === 'POST') {
+      const payload = authenticate(request);
+      if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      const input = await readJsonBody<{ currentPassword?: string; newPassword?: string }>(request, result);
+      if (!input) return;
+      const weak = passwordError(String(input.newPassword ?? ''));
+      if (weak) { fail(result, weak); return; }
+      try {
+        await store.changeOwnPassword(payload.sub, String(input.currentPassword ?? ''), String(input.newPassword ?? ''));
+        await store.recordAudit({ actor: payload.username, action: 'password.change', entity: 'user', entityId: payload.sub });
+        send(result, response({ ok: true, mustChangePassword: false }));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'تغییر گذرواژه ناموفق بود'); }
+      return;
+    }
 
     /* ------------------------ پشتیبان‌گیری و بازگردانی ------------------------ */
 
@@ -1676,23 +1694,48 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       return;
     }
     if (path === '/api/accounting/balances' && request.method === 'GET') { send(result, response({ data: await listAccountBalances().catch(() => []), count: 0 })); return; }
-    if (path === '/api/accounting/accounts' && request.method === 'GET') { const data = await listAccounts().catch(() => []); send(result, response({ data, count: data.length })); return; }
+    // سرفصل‌های حسابداری: در حالتِ فایلی از فروشگاهِ داده می‌آید و ساخت/ویرایش/حذف کامل است
+    if (path === '/api/accounting/accounts' && request.method === 'GET') {
+      const payload = authenticate(request);
+      if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      const data = pool ? await listAccounts().catch(() => []) : await store.listAccountsStore(resolveOrganization(request, payload));
+      send(result, response({ data, count: data.length }));
+      return;
+    }
     if (path === '/api/accounting/accounts' && request.method === 'POST') {
       const payload = authorize(request, result, 'accounting.write');
       if (!payload) return;
       try {
         const input = JSON.parse(await readBody(request)) as { code?: string; title?: string };
-        const account = await createAccount(input.code ?? '', input.title ?? '');
+        const account = pool
+          ? await createAccount(input.code ?? '', input.title ?? '')
+          : await store.createAccountStore({ code: String(input.code ?? ''), title: String(input.title ?? '') }, resolveOrganization(request, payload));
         await store.recordAudit({ actor: payload.username, action: 'account.create', entity: 'account', detail: `${input.code} - ${input.title}` });
         send(result, response(account, 201));
       } catch (error) { fail(result, error instanceof Error ? error.message : 'ساخت حساب ناموفق بود'); }
       return;
     }
+    if (path.startsWith('/api/accounting/accounts/') && request.method === 'PATCH') {
+      const payload = authorize(request, result, 'accounting.write');
+      if (!payload) return;
+      const target = decodeURIComponent(path.slice('/api/accounting/accounts/'.length));
+      try {
+        const input = JSON.parse(await readBody(request)) as { code?: string; title?: string };
+        const account = await store.updateAccountStore(target, input, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'account.update', entity: 'account', entityId: account.id, detail: `${account.code} - ${account.title}` });
+        send(result, response(account));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'ویرایش حساب ناموفق بود'); }
+      return;
+    }
     if (path.startsWith('/api/accounting/accounts/') && request.method === 'DELETE') {
       const payload = authorize(request, result, 'accounting.write');
       if (!payload) return;
-      try { await deleteAccount(path.split('/').pop() ?? ''); send(result, response({ ok: true })); }
-      catch { fail(result, 'حساب استفاده‌شده قابل حذف نیست'); }
+      const target = decodeURIComponent(path.slice('/api/accounting/accounts/'.length));
+      try {
+        if (pool) await deleteAccount(target); else await store.deleteAccountStore(target, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'account.delete', entity: 'account', entityId: target });
+        send(result, response({ ok: true }));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'حساب استفاده‌شده قابل حذف نیست'); }
       return;
     }
 
@@ -1917,17 +1960,71 @@ const server = createServer((request: IncomingMessage, result: ServerResponse) =
       if (!payload) return;
       try {
         const id = path.split('/').pop() ?? '';
-        const { isActive } = JSON.parse(await readBody(request)) as { isActive?: boolean };
-        await store.setUserActive(id, isActive !== false);
-        await store.recordAudit({ actor: payload.username, action: isActive !== false ? 'user.activate' : 'user.deactivate', entity: 'user', entityId: id });
-        send(result, response({ ok: true }));
+        const input = JSON.parse(await readBody(request)) as { isActive?: boolean; displayName?: string; role?: string; password?: string };
+        // سیاستِ گذرواژه فقط وقتی گذرواژه‌ی تازه درخواست شده بررسی می‌شود
+        if (input.password !== undefined) {
+          const weak = passwordError(String(input.password ?? ''));
+          if (weak) { fail(result, weak); return; }
+        }
+        const role = input.role === undefined ? undefined : (isRole(input.role) ? input.role : undefined);
+        if (input.role !== undefined && role === undefined) { fail(result, 'نقشِ درخواستی معتبر نیست'); return; }
+        const user = await store.updateUser(id, {
+          isActive: input.isActive,
+          displayName: input.displayName,
+          role,
+          password: input.password,
+        });
+        const detail = [input.displayName !== undefined ? 'نام نمایشی' : null, input.role !== undefined ? `نقش: ${roleTitle(user.role)}` : null, input.password !== undefined ? 'گذرواژه' : null, input.isActive !== undefined ? (input.isActive ? 'فعال‌سازی' : 'غیرفعال‌سازی') : null].filter(Boolean).join('، ');
+        await store.recordAudit({ actor: payload.username, action: 'user.update', entity: 'user', entityId: id, detail: `${user.username} (${detail || 'بدون تغییر'})` });
+        send(result, response(user));
       } catch (error) { fail(result, error instanceof Error ? error.message : 'تغییر وضعیت کاربر ناموفق بود'); }
       return;
     }
 
     /* ------------------------ منابع انسانی و حقوق ------------------------ */
 
-    if (path === '/api/hr/employees' && request.method === 'GET') { const data = await listEmployees().catch(() => []); send(result, response({ data, count: data.length })); return; }
+    // پرونده‌ی پرسنل: در حالتِ فایلی از فروشگاهِ داده با CRUD کامل
+    if (path === '/api/hr/employees' && request.method === 'GET') {
+      const payload = authenticate(request);
+      if (!payload) { fail(result, 'نشست شما پایان یافته است؛ لطفاً دوباره وارد شوید.', 401, 'AUTH_REQUIRED'); return; }
+      const data = pool ? await listEmployees().catch(() => []) : await store.listEmployeesStore(resolveOrganization(request, payload));
+      send(result, response({ data, count: data.length }));
+      return;
+    }
+    if (path === '/api/hr/employees' && request.method === 'POST') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      try {
+        const input = JSON.parse(await readBody(request)) as store.EmployeeInput;
+        const employee = await store.createEmployee(input, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'employee.create', entity: 'employee', entityId: employee.id, detail: `${employee.personnelCode} - ${employee.fullName}` });
+        send(result, response(employee, 201));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'ثبت پرسنل ناموفق بود'); }
+      return;
+    }
+    if (path.startsWith('/api/hr/employees/') && request.method === 'PATCH') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      const id = decodeURIComponent(path.slice('/api/hr/employees/'.length));
+      try {
+        const input = JSON.parse(await readBody(request)) as Partial<store.EmployeeInput>;
+        const employee = await store.updateEmployee(id, input, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'employee.update', entity: 'employee', entityId: employee.id, detail: `${employee.personnelCode} - ${employee.fullName}` });
+        send(result, response(employee));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'ویرایش پرسنل ناموفق بود'); }
+      return;
+    }
+    if (path.startsWith('/api/hr/employees/') && request.method === 'DELETE') {
+      const payload = authorize(request, result, 'payroll.write');
+      if (!payload) return;
+      const id = decodeURIComponent(path.slice('/api/hr/employees/'.length));
+      try {
+        await store.deleteEmployee(id, resolveOrganization(request, payload));
+        await store.recordAudit({ actor: payload.username, action: 'employee.delete', entity: 'employee', entityId: id });
+        send(result, response({ ok: true }));
+      } catch (error) { fail(result, error instanceof Error ? error.message : 'حذف پرسنل ناموفق بود'); }
+      return;
+    }
     if (path === '/api/payroll/runs' && request.method === 'POST') {
       const payload = authorize(request, result, 'payroll.write');
       if (!payload) return;

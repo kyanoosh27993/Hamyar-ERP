@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { hashPassword, type RoleId } from './auth.js';
+import { hashPassword, verifyPassword, type RoleId } from './auth.js';
 import { balanceSheet, currency, generalLedger, profitLoss, subsidiaryLedger, type LedgerLine } from './accounting-engine.js';
 import { fifoIssueCost, reconcileBank, wacCosting, type BankLedgerLine, type BankStatementRow, type StockMovement as OpsStockMovement } from './operations-engine.js';
 import { calculatePayroll, summarizePayroll, type PayrollInput, type PayrollResult } from './payroll-engine.js';
@@ -27,6 +27,36 @@ export type UserRecord = {
   twoFactorSecret?: string;
   /** true یعنی ورود دومرحله‌ای فعال است و در ورودِ بعدی کدِ شش‌رقمی الزامی می‌شود */
   twoFactorEnabled?: boolean;
+  /** true یعنی کاربر هنوز گذرواژه‌ی اولیه/پیش‌فرض را عوض نکرده و باید در نخستین ورود اجباری تغییر دهد */
+  mustChangePassword?: boolean;
+};
+
+/** پرونده‌ی پرسنل — در حالتِ فایلی همین‌جا ذخیره می‌شود و با API کامل شدنی است */
+export type EmployeeRecord = {
+  id: string;
+  personnelCode: string;
+  fullName: string;
+  department: string;
+  jobTitle: string;
+  baseSalary: number;
+  /** تاریخ استخدام (اختیاری؛ ISO) */
+  hiredAt?: string;
+  /** وضعیت همکاری: فعال/غیرفعال */
+  isActive: boolean;
+  organizationId?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** سرفصل حسابداری — در حالتِ فایلی همین‌جا نگه داشته می‌شود تا ساخت/ویرایش/حذف با API ممکن باشد */
+export type AccountRecord = {
+  id: string;
+  code: string;
+  title: string;
+  level: number;
+  organizationId?: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type StoredEvent = {
@@ -253,6 +283,10 @@ export type Database = {
   vapidKeys?: VapidPrivateKeyJwk;
   /** کلیدِ امضای توکن (فقط وقتی اپراتور JWT_SECRET را تنظیم نکرده باشد)؛ همراهِ داده و پشتیبان‌ها می‌ماند */
   jwtSecret?: string;
+  /** پرونده‌ی پرسنل سازمان‌ها */
+  employees: EmployeeRecord[];
+  /** سرفصل‌های حسابداری سازمان‌ها */
+  accounts: AccountRecord[];
 };
 
 /** چیدمانِ شخصیِ داشبوردِ یک کاربر در یک شرکت */
@@ -334,7 +368,7 @@ export type RecurringEntry = {
 const dataDirectory = resolve(process.cwd(), process.env.DATA_DIR ?? '.data');
 const dataFile = join(dataDirectory, 'store.json');
 
-const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [], pushSubscriptions: [] });
+const emptyDatabase = (): Database => ({ users: [], events: [], audit: [], counters: {}, periods: [], costCenters: [], documents: [], journals: [], stockMovements: [], bankStatements: [], payrollRecords: [], checks: [], boms: [], serials: [], organizations: [], memberships: [], refreshTokens: [], recurringEntries: [], treasuryTransactions: [], salesInvoices: [], purchaseOrders: [], fixedAssets: [], productionOrders: [], taxSubmissions: [], workspaces: [], dashboardLayouts: [], pushSubscriptions: [], employees: [], accounts: [] });
 
 let cache: Database | null = null;
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -363,6 +397,7 @@ function ensureOrganizationScaffold(database: Database): void {
     database.events, database.periods, database.costCenters, database.documents,
     database.journals, database.stockMovements, database.payrollRecords,
     database.checks, database.boms, database.serials,
+    database.employees, database.accounts,
   ];
   for (const collection of collections) {
     for (const row of collection) if (!row.organizationId) row.organizationId = primary;
@@ -418,6 +453,8 @@ function load(): Database {
         workspaces: parsed.workspaces ?? base.workspaces,
         dashboardLayouts: parsed.dashboardLayouts ?? base.dashboardLayouts,
         pushSubscriptions: parsed.pushSubscriptions ?? base.pushSubscriptions,
+        employees: parsed.employees ?? base.employees,
+        accounts: parsed.accounts ?? base.accounts,
         vapidKeys: parsed.vapidKeys,
         jwtSecret: parsed.jwtSecret ?? base.jwtSecret,
       };
@@ -489,6 +526,67 @@ function scopedCounterKey(key: string, organizationId?: string): string {
   return organizationId ? `${organizationId}:${key}` : key;
 }
 
+/** پرونده‌ی نمونه‌ی پرسنل برای شروع کار؛ کاربر می‌تواند ویرایش یا حذف کند */
+const seedEmployees = (): Array<Omit<EmployeeRecord, 'id' | 'createdAt' | 'updatedAt' | 'organizationId'>> => [
+  { personnelCode: '1001', fullName: 'مریم احمدی', department: 'مالی', jobTitle: 'حسابدار ارشد', baseSalary: 180000000, isActive: true },
+  { personnelCode: '1002', fullName: 'رضا کریمی', department: 'انبار', jobTitle: 'انباردار', baseSalary: 145000000, isActive: true },
+  { personnelCode: '1003', fullName: 'سارا نادری', department: 'فروش', jobTitle: 'کارشناس فروش', baseSalary: 165000000, isActive: true },
+];
+
+/** سرفصل‌های پایه‌ی حسابداری؛ بعداً قابل ویرایش و حذف است (کدهای مورد استفاده‌ی موتور حسابداری) */
+const seedAccounts = (): Array<{ code: string; title: string }> => [
+  { code: '1000', title: 'دارایی‌های جاری' },
+  { code: '1100', title: 'بانک و صندوق' },
+  { code: '1200', title: 'حساب‌های دریافتنی' },
+  { code: '1300', title: 'موجودی کالا' },
+  { code: '1500', title: 'دارایی‌های ثابت' },
+  { code: '2000', title: 'بدهی‌ها' },
+  { code: '2100', title: 'حساب‌های پرداختنی' },
+  { code: '2200', title: 'مالیات و بیمه پرداختنی' },
+  { code: '3000', title: 'حقوق صاحبان سهام' },
+  { code: '3100', title: 'سرمایه' },
+  { code: '4000', title: 'درآمد فروش' },
+  { code: '4100', title: 'سایر درآمدها' },
+  { code: '5000', title: 'بهای تمام‌شده کالای فروش‌رفته' },
+  { code: '6101', title: 'حقوق و دستمزد کارکنان' },
+  { code: '6102', title: 'اجاره دفتر' },
+  { code: '6103', title: 'هزینه‌های اداری و عمومی' },
+  { code: '6201', title: 'هزینه استهلاک' },
+];
+
+/** مهاجرتِ نرمِ داده‌های نسخه‌های قبل: افزودن پرسنل/سرفصل‌ها و پرچمِ تغییرِ گذرواژه */
+function migrateLegacyData(database: Database): void {
+  const now = new Date().toISOString();
+  // پرسنل: اگر هیچ رکوردی نیست، سه‌تای نمونه ساخته می‌شود تا لیست خالی نباشد
+  if (!database.employees.length) {
+    database.employees = seedEmployees().map((item) => ({
+      ...item,
+      id: randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    }));
+  }
+  // سرفصل‌ها: فقط بارِ اول؛ اگر کاربر همه را عمداً حذف کرده باشد، دوباره ساخته نمی‌شوند
+  if (!database.accounts.length && !database.journals.length) {
+    database.accounts = seedAccounts().map((item) => ({
+      ...item,
+      id: randomUUID(),
+      level: 1,
+      createdAt: now,
+      updatedAt: now,
+    }));
+  }
+  // اگر مدیرِ سیستم هنوز روی گذرواژه‌ی پیش‌فرضِ 'admin123' است، تغییرِ اجباری در ورودِ بعدی فعال می‌شود
+  const admin = database.users.find((user) => user.username === 'admin');
+  if (admin) {
+    const stillDefault = verifyPassword('admin123', admin.passwordHash);
+    if (stillDefault && !admin.mustChangePassword) {
+      admin.mustChangePassword = true;
+      console.log('گذرواژه‌ی مدیرِ سیستم هنوز پیش‌فرض است؛ تغییرِ اجباری در ورودِ بعدی فعال شد.');
+    }
+  }
+}
+
 export async function seed(): Promise<void> {
   const database = load();
   const hasUsers = database.users.length > 0;
@@ -502,10 +600,13 @@ export async function seed(): Promise<void> {
       role: item.role,
       isActive: true,
       createdAt: now,
+      // مدیرِ سیستم با گذرواژه‌ی پیش‌فرض شروع می‌کند؛ در نخستین ورود باید آن را عوض کند
+      mustChangePassword: item.username === 'admin',
     }));
   }
   seedFiscalPeriods(database);
   seedCostCenters(database);
+  migrateLegacyData(database);
   // داده‌های نمونه پس از داربستِ شرکت ساخته شده‌اند؛ شرکت و عضویتِ آن‌ها تکمیل می‌شود
   ensureOrganizationScaffold(database);
   await persist(database);
@@ -958,6 +1059,190 @@ export async function setUserActive(id: string, isActive: boolean): Promise<void
     if (!user) throw new Error('کاربر پیدا نشد');
     if (user.username === 'admin' && !isActive) throw new Error('غیرفعال‌کردن مدیر اصلی سیستم مجاز نیست');
     user.isActive = isActive;
+  });
+}
+
+/** ویرایش کامل کاربر توسط مدیر: نام نمایشی، نقش، گذرواژه‌ی تازه و وضعیت فعالیت */
+export async function updateUser(id: string, changes: { displayName?: string; role?: RoleId; password?: string; isActive?: boolean }): Promise<Omit<UserRecord, 'passwordHash'>> {
+  return commit((database) => {
+    const user = database.users.find((item) => item.id === id);
+    if (!user) throw new Error('کاربر پیدا نشد');
+    if (changes.displayName !== undefined) user.displayName = String(changes.displayName).trim() || user.displayName;
+    if (changes.role !== undefined) {
+      // نقشِ مدیرِ اصلی نباید از اداره خارج شود وگرنه سیستم بدون مدیر می‌ماند
+      if (user.username === 'admin' && changes.role !== 'admin') throw new Error('تغییر نقش مدیر اصلی سیستم مجاز نیست');
+      user.role = changes.role;
+    }
+    if (changes.password !== undefined) {
+      user.passwordHash = hashPassword(String(changes.password));
+      // بعد از تغییرِ گذرواژه، دیگر نیاز به تغییرِ اجباری نیست
+      user.mustChangePassword = false;
+    }
+    if (changes.isActive !== undefined) {
+      if (user.username === 'admin' && !changes.isActive) throw new Error('غیرفعال‌کردن مدیر اصلی سیستم مجاز نیست');
+      user.isActive = Boolean(changes.isActive);
+    }
+    user.createdAt = user.createdAt;
+    const { passwordHash: _hash, twoFactorSecret: _secret, ...safe } = user;
+    return safe;
+  });
+}
+
+/** تغییرِ گذرواژه توسط خود کاربر؛ با تأییدِ گذرواژه‌ی فعلی */
+export async function changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+  await commit((database) => {
+    const user = database.users.find((item) => item.id === userId);
+    if (!user) throw new Error('کاربر پیدا نشد');
+    if (!verifyPassword(String(currentPassword ?? ''), user.passwordHash)) throw new Error('گذرواژه‌ی فعلی درست نیست');
+    user.passwordHash = hashPassword(String(newPassword));
+    user.mustChangePassword = false;
+  });
+}
+
+/** خواندن کاربر با شناسه (شامل پرچمِ تغییرِ گذرواژه) */
+export async function findUserById(id: string): Promise<Omit<UserRecord, 'passwordHash' | 'twoFactorSecret'> | null> {
+  const user = load().users.find((item) => item.id === id);
+  if (!user) return null;
+  const { passwordHash: _hash, twoFactorSecret: _secret, ...safe } = user;
+  return safe;
+}
+
+/* ------------------------------ پرسنل (منابع انسانی) ------------------------------ */
+
+export type EmployeeInput = { personnelCode: string; fullName: string; department?: string; jobTitle?: string; baseSalary?: number; hiredAt?: string; isActive?: boolean };
+
+const normalizeEmployeeInput = (input: Partial<EmployeeInput>, forUpdate = false): Partial<EmployeeInput> => {
+  const clean: Partial<EmployeeInput> = {};
+  const code = String(input.personnelCode ?? '').trim();
+  if (code || !forUpdate) clean.personnelCode = code;
+  const fullName = String(input.fullName ?? '').trim();
+  if (fullName || !forUpdate) clean.fullName = fullName;
+  if (input.department !== undefined) clean.department = String(input.department).trim();
+  if (input.jobTitle !== undefined) clean.jobTitle = String(input.jobTitle).trim();
+  if (input.baseSalary !== undefined) clean.baseSalary = Math.max(0, Number(input.baseSalary) || 0);
+  if (input.hiredAt !== undefined) clean.hiredAt = String(input.hiredAt).trim() || undefined;
+  if (input.isActive !== undefined) clean.isActive = Boolean(input.isActive);
+  return clean;
+};
+
+export async function listEmployeesStore(organizationId?: string): Promise<EmployeeRecord[]> {
+  return byOrganization(load().employees, organizationId).slice().sort((a, b) => a.personnelCode.localeCompare(b.personnelCode));
+}
+
+export async function createEmployee(input: EmployeeInput, organizationId?: string): Promise<EmployeeRecord> {
+  const clean = normalizeEmployeeInput(input) as EmployeeInput;
+  if (!clean.personnelCode) throw new Error('کد پرسنلی الزامی است');
+  if (!clean.fullName) throw new Error('نام و نام خانوادگی الزامی است');
+  return commit((database) => {
+    const conflict = byOrganization(database.employees, organizationId).find((item) => item.personnelCode === clean.personnelCode);
+    if (conflict) throw new Error(`کد پرسنلی «${clean.personnelCode}» قبلاً ثبت شده است`);
+    const now = new Date().toISOString();
+    const employee: EmployeeRecord = {
+      id: randomUUID(),
+      personnelCode: clean.personnelCode,
+      fullName: clean.fullName,
+      department: clean.department ?? '',
+      jobTitle: clean.jobTitle ?? '',
+      baseSalary: clean.baseSalary ?? 0,
+      hiredAt: clean.hiredAt,
+      isActive: clean.isActive ?? true,
+      organizationId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    database.employees.push(employee);
+    return employee;
+  });
+}
+
+export async function updateEmployee(id: string, input: Partial<EmployeeInput>, organizationId?: string): Promise<EmployeeRecord> {
+  const clean = normalizeEmployeeInput(input, true);
+  return commit((database) => {
+    const employee = database.employees.find((item) => item.id === id);
+    if (!employee) throw new Error('پرسنل پیدا نشد');
+    if (organizationId && employee.organizationId && employee.organizationId !== organizationId) throw new Error('این پرسنل متعلق به شرکت دیگری است');
+    if (clean.personnelCode !== undefined && clean.personnelCode !== employee.personnelCode) {
+      const conflict = byOrganization(database.employees, organizationId).find((item) => item.id !== id && item.personnelCode === clean.personnelCode);
+      if (conflict) throw new Error(`کد پرسنلی «${clean.personnelCode}» قبلاً ثبت شده است`);
+      employee.personnelCode = clean.personnelCode;
+    }
+    if (clean.fullName !== undefined) employee.fullName = clean.fullName;
+    if (clean.department !== undefined) employee.department = clean.department;
+    if (clean.jobTitle !== undefined) employee.jobTitle = clean.jobTitle;
+    if (clean.baseSalary !== undefined) employee.baseSalary = clean.baseSalary;
+    if (clean.hiredAt !== undefined) employee.hiredAt = clean.hiredAt;
+    if (clean.isActive !== undefined) employee.isActive = clean.isActive;
+    employee.updatedAt = new Date().toISOString();
+    return employee;
+  });
+}
+
+export async function deleteEmployee(id: string, organizationId?: string): Promise<void> {
+  await commit((database) => {
+    const index = database.employees.findIndex((item) => item.id === id);
+    if (index < 0) throw new Error('پرسنل پیدا نشد');
+    if (organizationId && database.employees[index].organizationId && database.employees[index].organizationId !== organizationId) throw new Error('این پرسنل متعلق به شرکت دیگری است');
+    database.employees.splice(index, 1);
+  });
+}
+
+/* ------------------------------ سرفصل‌های حسابداری ------------------------------ */
+
+export type AccountInput = { code: string; title: string };
+
+export async function listAccountsStore(organizationId?: string): Promise<AccountRecord[]> {
+  return byOrganization(load().accounts, organizationId).slice().sort((a, b) => a.code.localeCompare(b.code));
+}
+
+export async function createAccountStore(input: AccountInput, organizationId?: string): Promise<AccountRecord> {
+  const code = String(input.code ?? '').trim();
+  const title = String(input.title ?? '').trim();
+  if (!/^\d{3,10}$/.test(code)) throw new Error('کد حساب باید عددی و بین ۳ تا ۱۰ رقم باشد');
+  if (!title) throw new Error('عنوان حساب الزامی است');
+  return commit((database) => {
+    if (byOrganization(database.accounts, organizationId).some((item) => item.code === code)) throw new Error(`کد حساب «${code}» قبلاً ثبت شده است`);
+    const now = new Date().toISOString();
+    const account: AccountRecord = { id: randomUUID(), code, title, level: 1, organizationId, createdAt: now, updatedAt: now };
+    database.accounts.push(account);
+    return account;
+  });
+}
+
+export async function updateAccountStore(code: string, changes: { code?: string; title?: string }, organizationId?: string): Promise<AccountRecord> {
+  const target = String(code ?? '').trim();
+  if (!target) throw new Error('کد حساب یافت نشد');
+  return commit((database) => {
+    const account = byOrganization(database.accounts, organizationId).find((item) => item.code === target);
+    if (!account) throw new Error('حساب پیدا نشد');
+    if (changes.title !== undefined) {
+      const title = String(changes.title).trim();
+      if (!title) throw new Error('عنوان حساب نمی‌تواند خالی شود');
+      account.title = title;
+    }
+    if (changes.code !== undefined) {
+      const newCode = String(changes.code).trim();
+      if (newCode !== account.code) {
+        if (!/^\d{3,10}$/.test(newCode)) throw new Error('کد حساب باید عددی و بین ۳ تا ۱۰ رقم باشد');
+        if (byOrganization(database.accounts, organizationId).some((item) => item.id !== account.id && item.code === newCode)) throw new Error(`کد حساب «${newCode}» قبلاً ثبت شده است`);
+        // اگر سند حسابداری با این کد صادر شده، تغییرِ کد تاریخچه را مختل می‌کند
+        const used = database.journals.some((journal) => journal.lines.some((line) => line.accountCode === account.code));
+        if (used) throw new Error('این حساب در اسناد حسابداری استفاده شده است و کد آن قابل تغییر نیست؛ فقط عنوان را می‌توانید ویرایش کنید');
+        account.code = newCode;
+      }
+    }
+    account.updatedAt = new Date().toISOString();
+    return account;
+  });
+}
+
+export async function deleteAccountStore(code: string, organizationId?: string): Promise<void> {
+  await commit((database) => {
+    const target = String(code ?? '').trim();
+    const account = byOrganization(database.accounts, organizationId).find((item) => item.code === target);
+    if (!account) throw new Error('حساب پیدا نشد');
+    const used = database.journals.some((journal) => journal.lines.some((line) => line.accountCode === target));
+    if (used) throw new Error('حساب استفاده‌شده در اسناد حسابداری قابل حذف نیست');
+    database.accounts = database.accounts.filter((item) => item.id !== account.id);
   });
 }
 

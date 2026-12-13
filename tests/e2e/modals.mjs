@@ -77,6 +77,9 @@ doc.querySelector('#username').value = 'admin';
 doc.querySelector('#password').value = 'admin123';
 doc.querySelector('#login-form')?.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
 await wait(3000);
+// پنجره‌ی اجباریِ «تغییر گذرواژه در نخستین ورود» (v1.3.0) عمداً دکمه‌ی انصراف ندارد؛
+// برای آزمودنِ بقیه‌ی پنجره‌ها، آن را مثل کاربری که گذرواژه‌اش را عوض کرده برمی‌داریم.
+doc.querySelector('#forced-password-modal')?.remove();
 
 // پنجره‌ی تاریخچه/نمایشی: باز کردن و بستن با دکمه
 const historyButtons = [...doc.querySelectorAll('[data-document-history]')];

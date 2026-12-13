@@ -151,6 +151,12 @@ async function checkSession(): Promise<void> {
   serverSession = Boolean(result?.ok);
   if (serverSession) {
     void loadOrganizations();
+    const me = (await result!.json().catch(() => null)) as { user?: Session } | null;
+    if (me?.user) {
+      if (session) session = { ...session, ...me.user, organization: session.organization };
+      localStorage.setItem('erp-session', JSON.stringify(session));
+      if (me.user.mustChangePassword) openForcedPasswordChange();
+    }
   } else if (result && (result.status === 401 || result.status === 403)) {
     // سرور در دسترس است اما نشستِ ذخیره‌شده را نمی‌پذیرد → ورودِ دوباره
     forceRelogin();
@@ -335,7 +341,7 @@ type SalesLine = { itemTitle: string; quantity: number; unitPrice: number };
 type SalesInvoice = { id: string; invoiceNumber: number; customerName: string; subtotal: number; discount: number; tax: number; total: number; status: string; lines: SalesLine[]; isDemo?: boolean };
 type PurchaseOrder = { id: string; orderNumber: number; supplierName: string; itemTitle: string; quantity: number; unitPrice: number; total: number; status: string; isDemo?: boolean };
 type InventoryItem = { id: string; sku: string; title: string; unit: string; quantity: number; minimumQuantity: number; unitCost: number; isDemo?: boolean };
-type Employee = { id: string; personnelCode: string; fullName: string; department: string; jobTitle: string; baseSalary: number; isActive: boolean; isDemo?: boolean };
+type Employee = { id: string; personnelCode: string; fullName: string; department: string; jobTitle: string; baseSalary: number; isActive: boolean; isDemo?: boolean; hiredAt?: string };
 type PayrollRun = { id: string; title: string; period: string; grossTotal: number; deductionsTotal: number; netTotal: number; status: string; employeeName: string; isDemo?: boolean };
 type FixedAsset = { id: string; assetCode: string; title: string; location: string; acquisitionCost: number; usefulLifeMonths: number; accumulatedDepreciation: number; status: string; isDemo?: boolean };
 type ProductionOrder = { id: string; orderNumber: number; productTitle: string; plannedQuantity: number; materialTitle: string; materialCost: number; laborCost: number; overheadCost?: number; totalCost: number; status: string; isDemo?: boolean };
@@ -367,7 +373,7 @@ const moduleData: Module[] = [
 const modules: Module[] = [{ id: 'overview', label: 'نمای کلی', icon: '◈', note: 'تصویر زنده عملیات سازمان', features: [], kpis: [] }, ...moduleData];
 let activeModule = 'overview';
 let query = '';
-type Session = { username: string; name: string; role: string; roleId?: string; permissions?: string[]; organization: string; twoFactorEnabled?: boolean };
+type Session = { username: string; name: string; role: string; roleId?: string; permissions?: string[]; organization: string; twoFactorEnabled?: boolean; mustChangePassword?: boolean };
 let session: Session | null = JSON.parse(localStorage.getItem('erp-session') ?? 'null') as Session | null;
 /** فضای ذخیره‌سازی هر کاربر جدا است تا با تغییر نقش، داده‌ها عوض شود */
 /**
@@ -1208,12 +1214,17 @@ function render(): void {
   }
   document.querySelector<HTMLFormElement>('#journal-form')?.addEventListener('submit', saveJournal);
   document.querySelector<HTMLButtonElement>('#add-journal-line')?.addEventListener('click', addJournalLine);
-  document.querySelector<HTMLButtonElement>('#new-account')?.addEventListener('click', openAccountForm);
+  document.querySelector<HTMLButtonElement>('#new-account')?.addEventListener('click', () => openAccountForm());
+  document.querySelectorAll<HTMLButtonElement>('[data-edit-account]').forEach((button) => button.addEventListener('click', () => openAccountForm(button.dataset.editAccount ?? '')));
   document.querySelector<HTMLButtonElement>('#new-treasury')?.addEventListener('click', openTreasuryForm);
   document.querySelector<HTMLButtonElement>('#new-invoice')?.addEventListener('click', openInvoiceForm);
   document.querySelector<HTMLButtonElement>('#new-purchase')?.addEventListener('click', openPurchaseForm);
   document.querySelectorAll<HTMLButtonElement>('[data-user-toggle]').forEach((button) => button.addEventListener('click', () => toggleUser(button.dataset.userToggle ?? '')));
   document.querySelector<HTMLButtonElement>('#new-payroll')?.addEventListener('click', openPayrollForm);
+  document.querySelector<HTMLButtonElement>('#new-payroll-from-module')?.addEventListener('click', openPayrollForm);
+  document.querySelector<HTMLButtonElement>('#new-employee')?.addEventListener('click', () => openEmployeeForm());
+  document.querySelectorAll<HTMLButtonElement>('[data-edit-employee]').forEach((button) => button.addEventListener('click', () => openEmployeeForm(button.dataset.editEmployee ?? '')));
+  document.querySelectorAll<HTMLButtonElement>('[data-delete-employee]').forEach((button) => button.addEventListener('click', () => deleteEmployeeLocal(button.dataset.deleteEmployee ?? '')));
   document.querySelector<HTMLButtonElement>('#new-asset')?.addEventListener('click', openAssetForm);
   // تب‌های دفتر: تراز آزمایشی و دفتر کل
   document.querySelectorAll<HTMLButtonElement>('[data-report]').forEach((button) =>
@@ -1370,6 +1381,9 @@ function render(): void {
     document.querySelector<HTMLButtonElement>('#cost-post')?.addEventListener('click', () => void postProductionOrder());
   }
   document.querySelectorAll<HTMLButtonElement>('[data-delete-account]').forEach((button) => button.addEventListener('click', () => deleteAccountLocal(button.dataset.deleteAccount ?? '')));
+  document.querySelector<HTMLButtonElement>('#new-user')?.addEventListener('click', () => openUserForm());
+  document.querySelectorAll<HTMLButtonElement>('[data-edit-user]').forEach((button) => button.addEventListener('click', () => openUserForm(button.dataset.editUser ?? '')));
+  document.querySelectorAll<HTMLButtonElement>('[data-edit-organization]').forEach((button) => button.addEventListener('click', () => openOrganizationEditForm(button.dataset.editOrganization ?? '')));
   document.querySelector<HTMLFormElement>('#journal-form')?.addEventListener('input', updateJournalTotals);
   bindBackupPanel();
   bindOrganizationExtras();
@@ -2222,6 +2236,8 @@ async function login(event: SubmitEvent, remember = false): Promise<void> {
     void afterSessionEstablished();
     hydrateLocalState();
     render();
+    // سیاستِ امنیتی: گذرواژه‌ی پیش‌فرض باید پیش از ادامه عوض شود
+    if (payload.user.mustChangePassword) openForcedPasswordChange();
   } catch (error) {
     resetLoginButton();
     // بدونِ سرور ورودی انجام نمی‌شود؛ داده‌ها فقط روی سرور نگه داشته می‌شوند
@@ -2862,7 +2878,7 @@ function accountingWorkspaceMarkup(): string { const balances = new Map<string, 
         <span class="report-caption">بر اساس اسناد ثبت‌شده</span>
       </div>
       ${ledgerTab === 'trial-balance' ? `<div class="ledger-table-wrap"><table><thead><tr><th>کد</th><th>حساب</th><th>جمع بدهکار</th><th>جمع بستانکار</th><th>مانده</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${row.code}</td><td>${row.title}</td><td>${row.debit.toLocaleString('fa-IR')}</td><td>${row.credit.toLocaleString('fa-IR')}</td><td class="${row.balance >= 0 ? 'positive' : 'negative'}">${Math.abs(row.balance).toLocaleString('fa-IR')} ${row.balance >= 0 ? 'بدهکار' : 'بستانکار'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">برای نمایش گزارش، ابتدا سند ثبت کنید.</td></tr>'}</tbody><tfoot><tr><td colspan="2"><strong>جمع کل</strong></td><td><strong>${rows.reduce((sum, row) => sum + row.debit, 0).toLocaleString('fa-IR')}</strong></td><td><strong>${rows.reduce((sum, row) => sum + row.credit, 0).toLocaleString('fa-IR')}</strong></td><td><strong>${Math.abs(rows.reduce((sum, row) => sum + row.balance, 0)).toLocaleString('fa-IR')}</strong></td></tr></tfoot></table></div>` : `<div class="ledger-table-wrap"><table><thead><tr><th>شماره سند</th><th>تاریخ</th><th>شرح</th><th>کد حساب</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr></thead><tbody>${ledgerEntries().map((entry) => `<tr><td>${entry.number}</td><td>${escapeHtml(entry.date)}</td><td>${escapeHtml(entry.description)}</td><td>${escapeHtml(entry.accountCode)}</td><td>${entry.debit.toLocaleString('fa-IR')}</td><td>${entry.credit.toLocaleString('fa-IR')}</td><td>${escapeHtml(entry.status)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">سندی ثبت نشده است.</td></tr>'}</tbody></table></div>`}
-    </section><section class="accounts-panel panel"><div class="panel-heading"><div><h2>فهرست حساب‌ها</h2><p>حساب‌های قابل استفاده در سند و عملیات خزانه</p></div><button class="primary-button" id="new-account">＋ حساب جدید</button></div><div class="account-list">${accounts.map((account) => `<div class="account-row"><span class="account-code">${account.code}</span><strong>${escapeHtml(account.title)}</strong><small>سطح ${account.level}</small><button data-delete-account="${account.id}" aria-label="حذف حساب">×</button></div>`).join('')}</div></section><section class="fiscal-panel panel">${fiscalSettingsMarkup()}</section>${financialStatementsMarkup()}<section class="server-ledger-panel panel">${serverLedgerMarkup()}</section>${recurringPanelMarkup()}</section>`)}`; }
+    </section><section class="accounts-panel panel"><div class="panel-heading"><div><h2>فهرست حساب‌ها</h2><p>حساب‌های قابل استفاده در سند و عملیات خزانه</p></div><button class="primary-button" id="new-account">＋ حساب جدید</button></div><div class="account-list">${accounts.map((account) => `<div class="account-row"><span class="account-code">${account.code}</span><strong>${escapeHtml(account.title)}</strong><small>سطح ${account.level}</small><button class="user-toggle" data-edit-account="${account.id}">ویرایش</button><button data-delete-account="${account.id}" aria-label="حذف حساب">×</button></div>`).join('')}</div></section><section class="fiscal-panel panel">${fiscalSettingsMarkup()}</section>${financialStatementsMarkup()}<section class="server-ledger-panel panel">${serverLedgerMarkup()}</section>${recurringPanelMarkup()}</section>`)}`; }
 function treasuryMarkup(): string { const received = treasuryTransactions.filter((item) => item.transactionType === 'receipt').reduce((sum, item) => sum + item.amount, 0); const paid = treasuryTransactions.filter((item) => item.transactionType === 'payment').reduce((sum, item) => sum + item.amount, 0); return `<section class="treasury-page"><div class="treasury-kpis"><article><span>مانده خالص نقدینگی</span><strong>${(received - paid).toLocaleString('fa-IR')}</strong><small>ریال</small><b class="positive">↑ ۸.۶٪ این ماه</b></article><article><span>دریافت‌های دوره</span><strong>${received.toLocaleString('fa-IR')}</strong><small>ریال</small><b>از بانک و صندوق</b></article><article><span>پرداخت‌های دوره</span><strong>${paid.toLocaleString('fa-IR')}</strong><small>ریال</small><b>در انتظار تطبیق</b></article></div><div class="treasury-toolbar"><div><h2>دفتر خزانه</h2><p>دریافت‌ها و پرداخت‌ها را ثبت و پیگیری کنید.</p></div><button class="primary-button" id="new-treasury">＋ ثبت تراکنش</button></div><div class="panel treasury-list"><div class="panel-heading"><div><h2>آخرین تراکنش‌ها</h2><p>نمونه آموزشی و اطلاعات ثبت‌شده شما</p></div><span class="count">${treasuryTransactions.length} تراکنش</span></div>${treasuryTransactions.map((item) => `<div class="treasury-row"><span class="cash-type ${item.transactionType}">${item.transactionType === 'receipt' ? 'دریافت' : 'پرداخت'}</span><div><strong>${escapeHtml(item.description)}</strong><small>${escapeHtml(item.accountTitle)} · ${escapeHtml(item.bankOrCash)} ${item.isDemo ? '· داده نمونه آموزشی' : ''}</small></div><b>${item.transactionType === 'receipt' ? '+' : '-'} ${item.amount.toLocaleString('fa-IR')} ریال</b><span class="status ${item.status === 'تأیید شده' ? 'approved' : 'pending'}">${item.status}</span></div>`).join('')}</div>${dueRemindersMarkup()}${checksMarkup()}${bankReconciliationMarkup()}</section>`; }
 function moduleMarkupLegacy(current: Module): string { if (current.id === 'accounting') return accountingWorkspaceMarkup(); if (current.id === 'treasury') return treasuryMarkup(); const records = savedRecords.filter((record) => record.category === current.label); return `<section class="module-summary"><div class="module-kpis">${current.kpis.map((kpi) => `<article class="module-kpi"><span>${kpi[0]}</span><strong>${kpi[1]}</strong><small>${kpi[2]}</small><div class="kpi-line"></div></article>`).join('')}</div><div class="module-workspace"><div class="workspace-header"><div><h2>عملیات ${current.label}</h2><p>قابلیت‌های زیرماژول به‌صورت مستقل قابل توسعه و اتصال به API هستند.</p></div><span class="module-empty-icon">${current.icon}</span></div><div class="feature-grid">${current.features.map((feature, index) => `<button class="feature-item" data-feature="${escapeHtml(feature)}"><span>${String(index + 1).padStart(2, '0')}</span><strong>${feature}</strong><b>←</b></button>`).join('')}</div>${records.length ? `<div class="records-heading"><h3>کارتابل عملیات</h3><span>${records.length} رکورد · امکان افزودن، تأیید و حذف</span></div><div class="record-list">${records.map((record) => `<div class="record-row"><div><strong>${escapeHtml(record.title)}</strong><small>${record.date} · ${record.owner} ${record.isDemo ? '· داده نمونه آموزشی' : ''}</small></div><span class="status ${record.status === 'تأیید شده' ? 'approved' : 'pending'}">${record.status}</span><div class="record-actions">${record.status !== 'تأیید شده' ? `<button data-action="approve" data-id="${record.id}">تأیید</button>` : ''}<button data-action="delete" data-id="${record.id}">حذف</button></div></div>`).join('')}</div>` : '<div class="records-empty">هنوز عملیاتی در این ماژول ثبت نشده است.</div>'}</div></section>`; }
 function journalRow(row: JournalLine): string { return `<tr><td><input name="accountCode" required value="${row.accountCode}" placeholder="۱۱۰۰"></td><td><input name="accountTitle" required value="${row.accountTitle}" placeholder="عنوان حساب"></td><td><input name="debit" type="number" min="0" step="0.01" value="${row.debit || ''}" placeholder="۰"></td><td><input name="credit" type="number" min="0" step="0.01" value="${row.credit || ''}" placeholder="۰"></td></tr>`; }
@@ -3205,7 +3221,7 @@ const actionLabels: Record<string, string> = {
   'numbering.reserve': 'دریافت شماره سند',
 };
 
-function identityMarkup(): string { return `<section class="access-page"><div class="access-kpis"><article><span>کاربران فعال</span><strong>${users.filter((user) => user.isActive).length}</strong><small>کاربر</small></article><article><span>نقش‌های سازمانی</span><strong>۴</strong><small>نقش</small></article><article><span>ماژول‌های محافظت‌شده</span><strong>۱۶</strong><small>ماژول</small></article></div><div class="panel user-list"><div class="panel-heading"><div><h2>کاربران و نقش‌ها</h2><p>فعال‌سازی کاربر و کنترل دسترسی عملیاتی</p></div><span class="count">RBAC</span></div>${users.map((user) => `<div class="user-row"><div class="avatar">${user.name.charAt(0)}</div><div><strong>${escapeHtml(user.name)}</strong><small>${user.username}</small></div><span class="role-pill">${escapeHtml(user.role)}</span><span class="status ${user.isActive ? 'approved' : 'pending'}">${user.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-user-toggle="${user.id}">${user.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}</button></div>`).join('')}</div><div class="permission-note"><strong>مدل دسترسی</strong><span>هر نقش مجموعه‌ای از مجوزهاست و دسترسی بر اساس شرکت، شعبه، انبار و عملیات قابل محدودسازی است.</span></div>${sessionPanelMarkup()}${rolesPanelMarkup()}${auditPanelMarkup()}</section>`; }
+function identityMarkup(): string { return `<section class="access-page"><div class="access-kpis"><article><span>کاربران فعال</span><strong>${users.filter((user) => user.isActive).length}</strong><small>کاربر</small></article><article><span>نقش‌های سازمانی</span><strong>۴</strong><small>نقش</small></article><article><span>ماژول‌های محافظت‌شده</span><strong>۱۶</strong><small>ماژول</small></article></div><div class="panel user-list"><div class="panel-heading"><div><h2>کاربران و نقش‌ها</h2><p>ایجاد، ویرایش، فعال‌سازی کاربر و کنترل دسترسی عملیاتی</p></div><div style="display:flex;gap:8px;align-items:center"><span class="count">RBAC</span><button class="primary-button" id="new-user">＋ کاربر جدید</button></div></div>${users.map((user) => `<div class="user-row"><div class="avatar">${user.name.charAt(0)}</div><div><strong>${escapeHtml(user.name)}</strong><small>${user.username}</small></div><span class="role-pill">${escapeHtml(user.role)}</span><span class="status ${user.isActive ? 'approved' : 'pending'}">${user.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-edit-user="${user.id}">ویرایش</button><button class="user-toggle" data-user-toggle="${user.id}">${user.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}</button></div>`).join('')}</div><div class="permission-note"><strong>مدل دسترسی</strong><span>هر نقش مجموعه‌ای از مجوزهاست و دسترسی بر اساس شرکت، شعبه، انبار و عملیات قابل محدودسازی است.</span></div>${sessionPanelMarkup()}${rolesPanelMarkup()}${auditPanelMarkup()}</section>`; }
 
 function sessionPanelMarkup(): string {
   const permissions = session?.permissions ?? [];
@@ -3330,7 +3346,7 @@ async function loadServerData(force = false): Promise<boolean> {
 let serverDataInFlight: Promise<boolean> | null = null;
 let lastServerDataAt = 0;
 async function loadServerDataInner(): Promise<boolean> {
-  const [documents, periods, centers, flow, journals, balances, summary, costing, movements, reconciliation, payslips, payrollTotalsResult, checkRows, checkTotals, insight, dashboardLayoutResult] = await Promise.all([
+  const [documents, periods, centers, flow, journals, balances, summary, costing, movements, reconciliation, payslips, payrollTotalsResult, checkRows, checkTotals, insight, dashboardLayoutResult, accountRows, employeeRows, userRows] = await Promise.all([
     apiFetch('/api/documents'),
     apiFetch('/api/fiscal-periods'),
     apiFetch('/api/cost-centers'),
@@ -3347,6 +3363,9 @@ async function loadServerDataInner(): Promise<boolean> {
     apiFetch('/api/treasury/checks/summary'),
     apiFetch('/api/insights/summary'),
     apiFetch('/api/dashboard/layout'),
+    apiFetch('/api/accounting/accounts'),
+    apiFetch('/api/hr/employees'),
+    apiFetch('/api/identity/users'),
   ]);
   if (!documents?.ok && !periods?.ok && !centers?.ok && !flow?.ok && !journals?.ok) return false;
   const before = JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
@@ -3373,7 +3392,34 @@ async function loadServerDataInner(): Promise<boolean> {
       dashboardLayoutUpdatedAt = layoutPayload.updatedAt;
     }
   }
-  return before !== JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
+  // سرفصل‌ها، پرسنل و کاربران: نسخه‌ی سرور مرجع است و کشِ محلی را جایگزین می‌کند
+  let directoryChanged = false;
+  if (accountRows?.ok) {
+    const rows = ((await accountRows.json()) as { data: Array<{ id: string; code: string; title: string; level: number }> }).data;
+    if (JSON.stringify(rows) !== JSON.stringify(accounts)) {
+      accounts = rows.slice().sort((left, right) => left.code.localeCompare(right.code));
+      store('erp-accounts', accounts);
+      directoryChanged = true;
+    }
+  }
+  if (employeeRows?.ok) {
+    const rows = ((await employeeRows.json()) as { data: Employee[] }).data;
+    if (JSON.stringify(rows) !== JSON.stringify(employees)) {
+      employees = rows;
+      store('erp-employees', employees);
+      directoryChanged = true;
+    }
+  }
+  if (userRows?.ok) {
+    const rows = ((await userRows.json()) as { data: Array<{ id: string; username: string; displayName: string; role: string; isActive: boolean; mustChangePassword?: boolean }> }).data;
+    const mapped = rows.map((row) => ({ id: row.id, username: row.username, name: row.displayName, role: roleCatalog.find((item) => item.id === row.role)?.title ?? row.role, isActive: row.isActive }));
+    if (JSON.stringify(mapped) !== JSON.stringify(users)) {
+      users = mapped;
+      store('erp-users', users);
+      directoryChanged = true;
+    }
+  }
+  return directoryChanged || before !== JSON.stringify([serverDocuments, fiscalPeriods, costCenters, workflowTransitions, journalEntries, trialBalance]);
 }
 
 /** انجام یک انتقال در گردش کار سند */
@@ -3497,8 +3543,8 @@ function payrollMarkup(): string {
   if (!canRead) return '';
   const preview = payrollPreview;
   return `<div class="panel report-panel">
-    <div class="panel-heading"><div><h2>محاسبه حقوق و دستمزد</h2><p>محاسبه طبق قانون کار: بیمه، مالیات پلکانی، عیدی و سنوات</p></div>
-      <span class="count">${payrollTotals?.count ?? 0} فیش</span></div>
+    <div class="panel-heading"><div><h2>ثبت کارکرد و محاسبه حقوق</h2><p>کارکرد، اضافه‌کاری، بیمه، مالیات پلکانی، عیدی و سنوات طبق قانون کار</p></div>
+      <div style="display:flex;gap:8px;align-items:center"><span class="count">${payrollTotals?.count ?? 0} فیش</span><button class="primary-button small" id="new-payroll-from-module">＋ ثبت کارکرد</button></div></div>
     <div class="costing-summary">
       <article><span>خالص پرداختی دوره</span><strong>${money(payrollTotals?.netPay ?? 0)}</strong><small>ریال</small></article>
       <article><span>مالیات حقوق</span><strong>${money(payrollTotals?.incomeTax ?? 0)}</strong><small>ریال</small></article>
@@ -3542,7 +3588,7 @@ function payrollPayload(): Record<string, number | string> {
 }
 
 function openPayslipForm(): void {
-  openModal('payroll-modal', 'payroll-form', `<p class="eyebrow">حقوق و دستمزد</p><h2>محاسبه و ثبت فیش</h2>
+  openModal('payroll-modal', 'payroll-form', `<p class="eyebrow">حقوق و دستمزد</p><h2>ثبت کارکرد و محاسبه فیش</h2>
     <p class="modal-hint">با دکمه‌ی «محاسبه» خلاصه فیش را پیش‌نمایش کنید؛ سپس در صورت تأیید ثبت و سند حسابداری صادر می‌شود.</p>
     <div class="form-grid">
       <label>دوره<input name="period" required value="شهریور ۱۴۰۵"></label>
@@ -4620,7 +4666,7 @@ async function connectToServer(event: SubmitEvent): Promise<void> {
 }
 
 function workflowMarkup(): string { const pending = [...savedRecords.filter((record) => record.status === 'در انتظار'), ...purchaseOrders.filter((order) => order.status === 'در انتظار').map((order) => ({ id: order.id, title: `سفارش خرید ${order.orderNumber}`, category: 'خرید و تدارکات', owner: order.supplierName, status: order.status, date: 'امروز' }))]; return `<section class="workflow-page"><div class="workflow-banner"><div><span class="section-kicker">کارتابل من</span><h2>موارد منتظر تأیید</h2><p>با تأیید هر مورد، عملیات از مرحله پیش‌نویس عبور می‌کند.</p></div><strong>${pending.length}<small>مورد باز</small></strong></div><div class="panel workflow-list">${pending.map((item) => `<div class="workflow-row"><span class="workflow-stage">در انتظار</span><div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.category)} · ${escapeHtml(item.owner)} · ${item.date}</small></div><button data-action="approve" data-id="${item.id}">تأیید و ادامه</button></div>`).join('') || '<div class="records-empty">کارتابل شما خالی است.</div>'}</div></section>`; }
-function hrMarkup(): string { return `<section class="people-page"><div class="people-kpis"><article><span>کارکنان فعال</span><strong>${employees.filter((employee) => employee.isActive).length}</strong><small>نفر</small></article><article><span>حقوق ناخالص دوره</span><strong>${payrollRuns.reduce((sum, run) => sum + run.grossTotal, 0).toLocaleString('fa-IR')}</strong><small>ریال</small></article><article><span>فیش‌های آماده بررسی</span><strong>${payrollRuns.length}</strong><small>فیش</small></article></div><div class="people-toolbar"><div><h2>منابع انسانی و حقوق</h2><p>پرونده کارکنان و محاسبه حقوق را از همین میزکار مدیریت کنید.</p></div><button class="primary-button" id="new-payroll">＋ محاسبه حقوق</button></div><div class="people-columns"><div class="panel employee-list"><div class="panel-heading"><div><h2>کارکنان</h2><p>داده نمونه آموزشی کارکنان سازمان</p></div></div>${employees.map((employee) => `<div class="employee-row"><div class="avatar">${employee.fullName.charAt(0)}</div><div><strong>${escapeHtml(employee.fullName)}</strong><small>${employee.personnelCode} · ${escapeHtml(employee.jobTitle)} · ${escapeHtml(employee.department)}</small></div><b>${employee.baseSalary.toLocaleString('fa-IR')} ریال</b><span class="status ${employee.isActive ? 'approved' : 'pending'}">${employee.isActive ? 'فعال' : 'غیرفعال'}</span></div>`).join('')}</div><div class="panel payslip-list"><div class="panel-heading"><div><h2>فیش‌های حقوق</h2><p>هزینه حقوق به حسابداری متصل است</p></div></div>${payrollRuns.map((run) => `<div class="payslip-row"><div><strong>${escapeHtml(run.title)}</strong><small>${escapeHtml(run.employeeName)} · ${run.period} ${run.isDemo ? '· داده نمونه آموزشی' : ''}</small></div><span class="status pending">${run.status}</span><b>${run.netTotal.toLocaleString('fa-IR')} ریال</b></div>`).join('')}</div></div></section>`; }
+function hrMarkup(): string { return `<section class="people-page"><div class="people-kpis"><article><span>کارکنان فعال</span><strong>${employees.filter((employee) => employee.isActive).length}</strong><small>نفر</small></article><article><span>حقوق ناخالص دوره</span><strong>${payrollRuns.reduce((sum, run) => sum + run.grossTotal, 0).toLocaleString('fa-IR')}</strong><small>ریال</small></article><article><span>فیش‌های آماده بررسی</span><strong>${payrollRuns.length}</strong><small>فیش</small></article></div><div class="people-toolbar"><div><h2>منابع انسانی و حقوق</h2><p>پرونده کارکنان، کارکرد و محاسبه حقوق را از همین میزکار مدیریت کنید.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary-button" id="new-employee">＋ پرسنل جدید</button><button class="primary-button" id="new-payroll">＋ ثبت کارکرد و حقوق</button></div></div><div class="people-columns"><div class="panel employee-list"><div class="panel-heading"><div><h2>کارکنان</h2><p>داده نمونه آموزشی کارکنان سازمان</p></div></div>${employees.map((employee) => `<div class="employee-row"><div class="avatar">${employee.fullName.charAt(0)}</div><div><strong>${escapeHtml(employee.fullName)}</strong><small>${employee.personnelCode} · ${escapeHtml(employee.jobTitle)} · ${escapeHtml(employee.department)}</small></div><b>${employee.baseSalary.toLocaleString('fa-IR')} ریال</b><span class="status ${employee.isActive ? 'approved' : 'pending'}">${employee.isActive ? 'فعال' : 'غیرفعال'}</span><button class="user-toggle" data-edit-employee="${employee.id}">ویرایش</button><button class="user-toggle" data-delete-employee="${employee.id}">حذف</button></div>`).join('')}</div><div class="panel payslip-list"><div class="panel-heading"><div><h2>فیش‌های حقوق</h2><p>هزینه حقوق به حسابداری متصل است</p></div></div>${payrollRuns.map((run) => `<div class="payslip-row"><div><strong>${escapeHtml(run.title)}</strong><small>${escapeHtml(run.employeeName)} · ${run.period} ${run.isDemo ? '· داده نمونه آموزشی' : ''}</small></div><span class="status pending">${run.status}</span><b>${run.netTotal.toLocaleString('fa-IR')} ریال</b></div>`).join('')}</div></div></section>`; }
 type DepreciationMethodId = 'straight-line' | 'declining' | 'sum-of-years';
 type DepreciationLine = {
   assetId: string; assetCode: string; title: string; acquisitionCost: number; depreciableBase: number;
@@ -5149,9 +5195,9 @@ async function restoreBackup(file: File): Promise<void> {
 /** شرکت‌های واقعیِ کاربر در ماژول سازمان */
 function organizationCompaniesMarkup(): string {
   const rows = organizations.length
-    ? organizations.map((organization) => `<div class="record-row"><div><strong>${escapeHtml(organization.name)}</strong><small>کد ${escapeHtml(organization.code)} · ${escapeHtml(organization.roleTitle)}${organization.stats ? ` · ${money(organization.stats.journals)} سند` : ''}</small></div><span class="status ${organization.id === activeOrganizationId ? 'approved' : 'pending'}">${organization.id === activeOrganizationId ? 'در حال کار' : 'قابل انتخاب'}</span></div>`).join('')
+    ? organizations.map((organization) => `<div class="record-row"><div><strong>${escapeHtml(organization.name)}</strong><small>کد ${escapeHtml(organization.code)} · ${escapeHtml(organization.roleTitle)}${organization.stats ? ` · ${money(organization.stats.journals)} سند` : ''}${organization.address ? ` · ${escapeHtml(organization.address)}` : ''}</small></div><span class="status ${organization.id === activeOrganizationId ? 'approved' : 'pending'}">${organization.id === activeOrganizationId ? 'در حال کار' : 'قابل انتخاب'}</span><button class="user-toggle" data-edit-organization="${organization.id}">ویرایش</button></div>`).join('')
     : '<p class="empty-hint">در حالت آفلاین یک شرکتِ محلی در دسترس است. برای مدیریت چند شرکت وارد حساب کاربری شوید.</p>';
-  return `<div class="panel"><div class="panel-heading"><div><h2>شرکت‌ها و واحدها</h2><p>هر شرکت داده‌ی مالی و شماره‌گذاری مستقل دارد</p></div><button type="button" class="primary-button" id="org-manage">مدیریت شرکت‌ها</button></div>${rows}</div>`;
+  return `<div class="panel"><div class="panel-heading"><div><h2>شرکت‌ها و واحدها</h2><p>اطلاعات شرکت (نام، آدرس، تلفن، کد اقتصادی) قابل ویرایش است</p></div><button type="button" class="primary-button" id="org-manage">مدیریت شرکت‌ها</button></div>${rows}</div>`;
 }
 
 /** دوره‌های مالیِ واقعیِ شرکت فعال */
@@ -6176,23 +6222,257 @@ function openFeatureForm(feature: string): void {
     <div class="modal-actions"><button type="button" class="btn-cancel" data-close="record-modal">انصراف</button><button class="primary-button" type="submit">ثبت و ارسال برای تأیید</button></div>`);
   document.querySelector<HTMLFormElement>('#record-form')?.addEventListener('submit', saveRecord);
 }
-function openAccountForm(): void {
-  openModal('account-modal', 'account-form', `<p class="eyebrow">دفتر حساب‌ها</p><h2>افزودن حساب جدید</h2><label>کد حساب<input name="code" required pattern="[0-9]{3,10}" placeholder="مثلاً ۶۱۰۰"></label><label>عنوان حساب<input name="title" required placeholder="مثلاً هزینه تبلیغات"></label><div class="form-actions"><button type="button" class="btn-cancel" data-close="account-modal">انصراف</button><button class="primary-button" type="submit">ذخیره حساب</button></div>`);
-  document.querySelector<HTMLFormElement>('#account-form')?.addEventListener('submit', (event) => void saveAccount(event));
+function openAccountForm(accountId?: string): void {
+  const editing = accountId ? accounts.find((account) => account.id === accountId) : undefined;
+  openModal('account-modal', 'account-form', `<p class="eyebrow">دفتر حساب‌ها</p><h2>${editing ? 'ویرایش حساب' : 'افزودن حساب جدید'}</h2><label>کد حساب<input name="code" required pattern="[0-9]{3,10}" placeholder="مثلاً ۶۱۰۰" value="${editing ? editing.code : ''}"></label><label>عنوان حساب<input name="title" required placeholder="مثلاً هزینه تبلیغات" value="${editing ? escapeHtml(editing.title) : ''}"></label>${editing && serverSession ? '<p class="modal-hint">اگر این حساب در اسناد حسابداری استفاده شده باشد، تغییر کد پذیرفته نمی‌شود و فقط عنوان ویرایش می‌شود.</p>' : ''}<div class="form-actions"><button type="button" class="btn-cancel" data-close="account-modal">انصراف</button><button class="primary-button" type="submit">${editing ? 'ذخیره تغییرات' : 'ذخیره حساب'}</button></div>`);
+  document.querySelector<HTMLFormElement>('#account-form')?.addEventListener('submit', (event) => void saveAccount(event, editing?.id, editing?.code));
 }
-function saveAccount(event: SubmitEvent): void { event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement); const code = String(data.get('code') ?? '').trim(); const title = String(data.get('title') ?? '').trim(); if (!/^\d{3,10}$/.test(code) || !title || accounts.some((account) => account.code === code)) { showToast('کد حساب معتبر یا یکتا نیست.'); return; } const account = { id: crypto.randomUUID(), code, title, level: 1 }; accounts = [...accounts, account].sort((left, right) => left.code.localeCompare(right.code)); store('erp-accounts', accounts); void apiFetch(`/api/accounting/accounts`, { method: 'POST', body: JSON.stringify({ code, title }) }).catch(() => undefined); document.querySelector('#account-modal')?.remove(); render(); showToast('حساب جدید ذخیره شد.'); }
+async function saveAccount(event: SubmitEvent, editingId?: string, originalCode?: string): Promise<void> {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget as HTMLFormElement);
+  const code = String(data.get('code') ?? '').trim();
+  const title = String(data.get('title') ?? '').trim();
+  if (!/^\d{3,10}$/.test(code) || !title) { showToast('کد حساب معتبر یا عنوان الزامی است.'); return; }
+  const duplicate = accounts.some((account) => account.code === code && account.id !== editingId);
+  if (duplicate) { showToast('این کد حساب قبلاً ثبت شده است.'); return; }
+  document.querySelector('#account-modal')?.remove();
+  if (editingId) {
+    // ویرایش: اول روی سرور، در صورت پذیرش روی نسخه‌ی محلی
+    if (serverSession) {
+      const result = await apiFetch(`/api/accounting/accounts/${encodeURIComponent(originalCode ?? code)}`, { method: 'PATCH', body: JSON.stringify({ code: code !== originalCode ? code : undefined, title }) });
+      if (!result?.ok) { await warnIfRejected(result, 'ویرایش حساب روی سرور انجام نشد.'); return; }
+    }
+    accounts = accounts.map((account) => (account.id === editingId ? { ...account, code, title } : account)).sort((left, right) => left.code.localeCompare(right.code));
+    store('erp-accounts', accounts);
+    render();
+    showToast('تغییرات حساب ذخیره شد.');
+    return;
+  }
+  if (serverSession) {
+    const result = await apiFetch(`/api/accounting/accounts`, { method: 'POST', body: JSON.stringify({ code, title }) });
+    if (!result?.ok) { await warnIfRejected(result, 'ثبت حساب روی سرور انجام نشد.'); return; }
+  }
+  const account = { id: crypto.randomUUID(), code, title, level: 1 };
+  accounts = [...accounts, account].sort((left, right) => left.code.localeCompare(right.code));
+  store('erp-accounts', accounts);
+  render();
+  showToast('حساب جدید ذخیره شد.');
+}
 function deleteAccountLocal(id: string): void {
   const account = accounts.find((item) => item.id === id);
   if (!account) return;
-  confirmDialog('حذف حساب', `حساب «${account.title}» حذف شود؟`, () => {
+  confirmDialog('حذف حساب', `حساب «${account.title}» حذف شود؟`, async () => {
+    if (serverSession) {
+      const result = await apiFetch(`/api/accounting/accounts/${encodeURIComponent(account.code)}`, { method: 'DELETE' });
+      if (!result?.ok) { await warnIfRejected(result, 'حذف حساب روی سرور انجام نشد؛ احتمالاً در اسناد استفاده شده است.'); return; }
+    }
     accounts = accounts.filter((item) => item.id !== id);
     store('erp-accounts', accounts);
-    void apiFetch(`/api/accounting/accounts/${id}`, { method: 'DELETE' }).catch(() => undefined);
     render();
     showToast('حساب حذف شد.');
   });
 }
 function toggleUser(id: string): void { const user = users.find((item) => item.id === id); if (!user) return; if (user.username === 'admin') { showToast('حساب مدیر ارشد همیشه فعال می‌ماند و قابل غیرفعال‌سازی نیست.'); return; } user.isActive = !user.isActive; store('erp-users', users); void apiFetch(`/api/identity/users/${id}`, { method: 'PATCH', body: JSON.stringify({ isActive: user.isActive }) }).catch(() => undefined); render(); showToast(user.isActive ? 'کاربر فعال شد.' : 'کاربر غیرفعال شد.'); }
+
+/* ------------------------- پرسنل: افزودن/ویرایش/حذف ------------------------- */
+
+function openEmployeeForm(employeeId?: string): void {
+  const editing = employeeId ? employees.find((employee) => employee.id === employeeId) : undefined;
+  openModal('employee-modal', 'employee-form', `<p class="eyebrow">منابع انسانی</p><h2>${editing ? 'ویرایش پرسنل' : 'تعریف پرسنل جدید'}</h2>
+    <div class="form-grid">
+      <label>کد پرسنلی<input name="personnelCode" required placeholder="مثلاً ۱۰۰۴" value="${editing ? escapeHtml(editing.personnelCode) : ''}"></label>
+      <label>نام و نام خانوادگی<input name="fullName" required placeholder="مثلاً علی رضایی" value="${editing ? escapeHtml(editing.fullName) : ''}"></label>
+      <label>واحد / دپارتمان<input name="department" placeholder="مثلاً مالی" value="${editing ? escapeHtml(editing.department) : ''}"></label>
+      <label>عنوان شغلی<input name="jobTitle" placeholder="مثلاً حسابدار" value="${editing ? escapeHtml(editing.jobTitle) : ''}"></label>
+      <label>حقوق پایه ماهانه (ریال)<input name="baseSalary" type="number" min="0" step="1" value="${editing ? editing.baseSalary : 0}"></label>
+      <label>وضعیت<select name="isActive"><option value="true" ${!editing || editing.isActive ? 'selected' : ''}>فعال</option><option value="false" ${editing && !editing.isActive ? 'selected' : ''}>غیرفعال</option></select></label>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="employee-modal">انصراف</button><button class="primary-button" type="submit">${editing ? 'ذخیره تغییرات' : 'ثبت پرسنل'}</button></div>`);
+  document.querySelector<HTMLFormElement>('#employee-form')?.addEventListener('submit', (event) => void saveEmployee(event, editing?.id));
+}
+
+async function saveEmployee(event: SubmitEvent, editingId?: string): Promise<void> {
+  event.preventDefault();
+  const form = event.currentTarget as HTMLFormElement;
+  const data = new FormData(form);
+  const payload = {
+    personnelCode: String(data.get('personnelCode') ?? '').trim(),
+    fullName: String(data.get('fullName') ?? '').trim(),
+    department: String(data.get('department') ?? '').trim(),
+    jobTitle: String(data.get('jobTitle') ?? '').trim(),
+    baseSalary: Number(data.get('baseSalary') ?? 0),
+    isActive: String(data.get('isActive')) !== 'false',
+  };
+  if (!payload.personnelCode || !payload.fullName) { showToast('کد پرسنلی و نام الزامی هستند.'); return; }
+  const duplicate = employees.some((employee) => employee.personnelCode === payload.personnelCode && employee.id !== editingId);
+  if (duplicate) { showToast('این کد پرسنلی قبلاً ثبت شده است.'); return; }
+  document.querySelector('#employee-modal')?.remove();
+  if (serverSession) {
+    const result = editingId
+      ? await apiFetch(`/api/hr/employees/${encodeURIComponent(editingId)}`, { method: 'PATCH', body: JSON.stringify(payload) })
+      : await apiFetch('/api/hr/employees', { method: 'POST', body: JSON.stringify(payload) });
+    if (!result?.ok) { await warnIfRejected(result, editingId ? 'ویرایش پرسنل روی سرور انجام نشد.' : 'ثبت پرسنل روی سرور انجام نشد.'); return; }
+  }
+  if (editingId) {
+    employees = employees.map((employee) => (employee.id === editingId ? { ...employee, ...payload } : employee));
+  } else {
+    employees = [...employees, { id: crypto.randomUUID(), ...payload }];
+  }
+  employees = employees.slice().sort((left, right) => left.personnelCode.localeCompare(right.personnelCode));
+  store('erp-employees', employees);
+  render();
+  showToast(editingId ? 'پرونده پرسنل به‌روزرسانی شد.' : `پرسنل «${payload.fullName}» ثبت شد.`);
+}
+
+function deleteEmployeeLocal(id: string): void {
+  const employee = employees.find((item) => item.id === id);
+  if (!employee) return;
+  confirmDialog('حذف پرسنل', `پرونده‌ی «${employee.fullName}» حذف شود؟`, async () => {
+    if (serverSession) {
+      const result = await apiFetch(`/api/hr/employees/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!result?.ok) { await warnIfRejected(result, 'حذف پرسنل روی سرور انجام نشد.'); return; }
+    }
+    employees = employees.filter((item) => item.id !== id);
+    store('erp-employees', employees);
+    render();
+    showToast('پرسنل حذف شد.');
+  });
+}
+
+/* ------------------------- کاربران: افزودن/ویرایش ------------------------- */
+
+function openUserForm(userId?: string): void {
+  const editing = userId ? users.find((user) => user.id === userId) : undefined;
+  const roleOptions = roleCatalog.map((role) => `<option value="${role.id}" ${editing && editing.role === role.title ? 'selected' : ''}>${escapeHtml(role.title)}</option>`).join('');
+  openModal('user-modal', 'user-form', `<p class="eyebrow">هویت و دسترسی</p><h2>${editing ? 'ویرایش کاربر' : 'افزودن کاربر جدید'}</h2>
+    <div class="form-grid">
+      <label>نام کاربری<input name="username" required ${editing ? 'readonly' : ''} placeholder="مثلاً hesabdar2" value="${editing ? escapeHtml(editing.username) : ''}"></label>
+      <label>نام نمایشی<input name="displayName" required placeholder="مثلاً مریم احمدی" value="${editing ? escapeHtml(editing.name) : ''}"></label>
+      <label>نقش<select name="role">${roleOptions}</select></label>
+      <label>${editing ? 'گذرواژه‌ی تازه (اختیاری — برای بازنشانی)' : 'گذرواژه'}<input name="password" type="password" ${editing ? '' : 'required'} autocomplete="new-password" placeholder="حداقل ۸ کاراکتر شامل حرف و عدد"></label>
+    </div>
+    ${editing && editing.username === 'admin' ? '<p class="modal-hint">نقش و وضعیتِ مدیرِ اصلی سیستم قابل تغییر نیست؛ فقط نام نمایشی و گذرواژه می‌تواند عوض شود.</p>' : ''}
+    <p class="modal-hint">گذرواژه باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد. گذرواژه‌ی تازه در ورودِ بعدیِ آن کاربر درخواست می‌شود.</p>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="user-modal">انصراف</button><button class="primary-button" type="submit">${editing ? 'ذخیره تغییرات' : 'ایجاد کاربر'}</button></div>`);
+  document.querySelector<HTMLFormElement>('#user-form')?.addEventListener('submit', (event) => void saveUser(event, editing?.id));
+}
+
+async function saveUser(event: SubmitEvent, editingId?: string): Promise<void> {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget as HTMLFormElement);
+  const username = String(data.get('username') ?? '').trim();
+  const displayName = String(data.get('displayName') ?? '').trim();
+  const role = String(data.get('role') ?? 'viewer');
+  const password = String(data.get('password') ?? '');
+  if (!username || !displayName) { showToast('نام کاربری و نام نمایشی الزامی هستند.'); return; }
+  if (!editingId && !password) { showToast('برای کاربرِ جدید گذرواژه الزامی است.'); return; }
+  if (password) {
+    const hasLetter = /[آ-یA-Za-z]/.test(password);
+    const hasDigit = /[0-9۰-۹]/.test(password);
+    if (password.length < 8 || !hasLetter || !hasDigit) { showToast('گذرواژه باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.'); return; }
+  }
+  const roleTitle = roleCatalog.find((item) => item.id === role)?.title ?? role;
+  document.querySelector('#user-modal')?.remove();
+  if (serverSession) {
+    const body: Record<string, unknown> = editingId
+      ? { displayName, role, ...(password ? { password } : {}) }
+      : { username, displayName, role, password };
+    const result = await apiFetch(editingId ? `/api/identity/users/${encodeURIComponent(editingId)}` : '/api/identity/users', { method: editingId ? 'PATCH' : 'POST', body: JSON.stringify(body) });
+    if (!result?.ok) { await warnIfRejected(result, editingId ? 'ویرایش کاربر روی سرور انجام نشد.' : 'ایجاد کاربر روی سرور انجام نشد.'); return; }
+  }
+  if (editingId) {
+    users = users.map((user) => (user.id === editingId ? { ...user, name: displayName, role: roleTitle } : user));
+    showToast('اطلاعات کاربر به‌روزرسانی شد.');
+  } else {
+    users = [...users, { id: crypto.randomUUID(), username, name: displayName, role: roleTitle, isActive: true }];
+    showToast(`کاربر «${username}» ایجاد شد.`);
+  }
+  store('erp-users', users);
+  render();
+}
+
+/* ------------------------- ویرایش شرکت ------------------------- */
+
+function openOrganizationEditForm(organizationId: string): void {
+  const organization = organizations.find((item) => item.id === organizationId);
+  if (!organization) return;
+  openModal('organization-edit-modal', 'organization-edit-form', `<p class="eyebrow">سازمان</p><h2>ویرایش شرکت «${escapeHtml(organization.name)}»</h2>
+    <div class="form-grid">
+      <label>نام شرکت<input name="name" required value="${escapeHtml(organization.name)}"></label>
+      <label>شناسه ملی<input name="nationalId" value="${escapeHtml(organization.nationalId ?? '')}"></label>
+      <label>کد اقتصادی<input name="economicCode" value="${escapeHtml(organization.economicCode ?? '')}"></label>
+      <label>تلفن<input name="phone" value=""></label>
+      <label>آدرس<input name="address" value="${escapeHtml(organization.address ?? '')}"></label>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn-cancel" data-close="organization-edit-modal">انصراف</button><button class="primary-button" type="submit">ذخیره تغییرات</button></div>`);
+  document.querySelector<HTMLFormElement>('#organization-edit-form')?.addEventListener('submit', (event) => void saveOrganizationEdit(event, organizationId));
+}
+
+async function saveOrganizationEdit(event: SubmitEvent, organizationId: string): Promise<void> {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget as HTMLFormElement);
+  const payload = {
+    name: String(data.get('name') ?? '').trim(),
+    nationalId: String(data.get('nationalId') ?? '').trim(),
+    economicCode: String(data.get('economicCode') ?? '').trim(),
+    address: String(data.get('address') ?? '').trim(),
+  };
+  if (!payload.name) { showToast('نام شرکت الزامی است.'); return; }
+  document.querySelector('#organization-edit-modal')?.remove();
+  const result = await apiFetch(`/api/organizations/${encodeURIComponent(organizationId)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+  if (!result?.ok) { await warnIfRejected(result, 'ویرایش شرکت روی سرور انجام نشد.'); return; }
+  await loadOrganizations();
+  render();
+  showToast('اطلاعات شرکت ذخیره شد.');
+}
+
+/* ------------------------- تغییرِ اجباری گذرواژه در نخستین ورود ------------------------- */
+
+/** پنجره‌ی غیرقابل‌بستنِ تغییر گذرواژه؛ تا تغییر نکند برنامه ادامه نمی‌یابد */
+function openForcedPasswordChange(): void {
+  if (document.querySelector('#forced-password-modal')) return;
+  document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="forced-password-modal"><form class="record-modal" id="forced-password-form"><div class="modal-body">
+    <p class="eyebrow">امنیت حساب</p><h2>تغییر گذرواژه در نخستین ورود</h2>
+    <p class="modal-hint">گذرواژه‌ی فعلی شما پیش‌فرضِ سیستم است. برای حفاظت از اطلاعات مالی، پیش از ادامه باید یک گذرواژه‌ی تازه (حداقل ۸ کاراکتر، شامل حرف و عدد) تعیین کنید.</p>
+    <label>گذرواژه‌ی فعلی<input name="currentPassword" type="password" required autocomplete="current-password"></label>
+    <label>گذرواژه‌ی تازه<input name="newPassword" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label>تکرار گذرواژه‌ی تازه<input name="confirmPassword" type="password" required minlength="8" autocomplete="new-password"></label>
+    <p id="forced-password-error" style="color:#e5484d;margin:8px 0 0;font-size:13px"></p>
+    <div class="modal-actions"><button class="primary-button" type="submit">ثبت گذرواژه و ادامه</button></div>
+  </div></form></div>`);
+  document.querySelector<HTMLFormElement>('#forced-password-form')?.addEventListener('submit', (event) => void submitForcedPasswordChange(event));
+}
+
+async function submitForcedPasswordChange(event: SubmitEvent): Promise<void> {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget as HTMLFormElement);
+  const currentPassword = String(data.get('currentPassword') ?? '');
+  const newPassword = String(data.get('newPassword') ?? '');
+  const confirmPassword = String(data.get('confirmPassword') ?? '');
+  const errorEl = document.querySelector<HTMLParagraphElement>('#forced-password-error');
+  const showError = (message: string): void => { if (errorEl) errorEl.textContent = message; };
+  if (newPassword !== confirmPassword) { showError('تکرار گذرواژه با گذرواژه‌ی تازه یکسان نیست.'); return; }
+  const hasLetter = /[آ-یA-Za-z]/.test(newPassword);
+  const hasDigit = /[0-9۰-۹]/.test(newPassword);
+  if (newPassword.length < 8 || !hasLetter || !hasDigit) { showError('گذرواژه باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.'); return; }
+  if (newPassword === currentPassword) { showError('گذرواژه‌ی تازه نباید با گذرواژه‌ی فعلی یکسان باشد.'); return; }
+  const result = await apiFetch('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+  if (!result?.ok) {
+    const body = (await result?.json().catch(() => ({}))) as { error?: string } | null;
+    showError(body?.error ?? 'تغییر گذرواژه انجام نشد؛ دوباره تلاش کنید.');
+    return;
+  }
+  if (session) session = { ...session, mustChangePassword: false };
+  localStorage.setItem('erp-session', JSON.stringify(session));
+  document.querySelector('#forced-password-modal')?.remove();
+  render();
+  showToast('گذرواژه با موفقیت تغییر کرد. از این پس با گذرواژه‌ی تازه وارد شوید.');
+}
+
+/** نمایش پنجره‌ی تغییر اجباری اگر نشستِ جاری پرچمش را دارد */
+function enforcePasswordChangePolicy(): void {
+  if (serverSession && session?.mustChangePassword) openForcedPasswordChange();
+}
 function openTreasuryForm(): void {
   openModal('treasury-modal', 'treasury-form', `<p class="eyebrow">دفتر خزانه</p><h2>ثبت دریافت یا پرداخت</h2><label>نوع تراکنش<select name="transactionType"><option value="receipt">دریافت</option><option value="payment">پرداخت</option></select></label><label>طرف حساب<input name="accountTitle" required placeholder="مثلاً شرکت آفتاب"></label><label>بانک یا صندوق<input name="bankOrCash" required placeholder="مثلاً بانک ملت"></label><label>مبلغ (ریال)<input name="amount" type="number" min="1" required placeholder="مثلاً ۴۵۰۰۰۰۰۰"></label><label>شرح<input name="description" required placeholder="دریافت بابت فاکتور فروش"></label><div class="form-actions"><button type="button" class="btn-cancel" data-close="treasury-modal">انصراف</button><button class="primary-button" type="submit">ثبت تراکنش</button></div>`);
   document.querySelector<HTMLFormElement>('#treasury-form')?.addEventListener('submit', (event) => void saveTreasury(event));

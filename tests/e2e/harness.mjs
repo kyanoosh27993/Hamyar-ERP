@@ -12,7 +12,7 @@ export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  *   از مسیرِ فایلِ دارایی تشخیص دهد.
  * - `login`: در حالتِ false فقط صفحه رسم می‌شود (برای سناریوهای مهمان).
  */
-export async function boot({ offline = false, username = 'admin', password = 'admin123', url = 'http://localhost:8080/', keepModuleScript = false, login = true } = {}) {
+export async function boot({ offline = false, username = 'admin', password = 'admin123', url = 'http://localhost:8080/', keepModuleScript = false, login = true, resolveForcedPassword = true } = {}) {
   const source = readFileSync(`${base}/dist/index.html`, 'utf8')
     .replace(/<link rel="stylesheet"[^>]*>/g, '');
   const html = keepModuleScript ? source : source.replace(/<script type="module"[^>]*><\/script>/g, '');
@@ -53,6 +53,13 @@ export async function boot({ offline = false, username = 'admin', password = 'ad
   if (p) p.value = password;
   doc.querySelector('#login-form')?.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
   await wait(1400);
+  /**
+   * از نسخه‌ی ۱.۳.۰: اگر کاربر با گذرواژه‌ی پیش‌فرض وارد شود، پنجره‌ی غیرقابل‌بستنِ
+   * «تغییر گذرواژه در نخستین ورود» باز می‌شود. در بیشترِ سناریوها این پنجره با
+   * رفتارِ جدید بی‌ربط است؛ به‌طورِ پیش‌فرض بسته می‌شود (شبیه‌سازیِ کاربری که
+   * گذرواژه‌اش را قبلاً عوض کرده) مگر تستِ مربوطه صریحاً بخواهد آن را ببیند.
+   */
+  if (resolveForcedPassword) doc.querySelector('#forced-password-modal')?.remove();
   return { window, doc, errors };
 }
 
